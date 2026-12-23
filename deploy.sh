@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 REPO="${1:-snowman}"
 
 [ -d .git ] || git init -q -b main
-git add index.html README.md LICENSE deploy.sh
+git add index.html trends.json README.md LICENSE deploy.sh
 git diff --cached --quiet || git commit -q -m "Update snowman"
 
 if git remote get-url origin >/dev/null 2>&1; then

@@ -52,6 +52,14 @@
   button:hover:enabled { background: #353535; }
   button:focus-visible { outline: 2px solid var(--ice); }
   button span { color: var(--muted); margin-right: .4em; }
+  #repo {
+    position: fixed; right: max(8px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom));
+    display: grid; place-items: center; width: 44px; height: 44px; border-radius: 9px; color: var(--muted);
+  }
+  @media (max-height: 420px) { #repo { bottom: 0; height: 28px; } }
+  @media (max-height: 340px) { #repo { height: 20px; } }
+  #repo:hover { color: var(--ink); }
+  #repo:focus-visible { outline: 2px solid var(--ice); }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .grab, .grab * { cursor: grab !important; }
   .grabbing, .grabbing * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
@@ -68,6 +76,7 @@
     </div>
   </div>
 </main>
+<a id="repo" href="https://github.com/kangjwme/snowman" target="_blank" rel="noopener" aria-label="GitHub 原始碼" title="GitHub 原始碼"><svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
 <canvas id="c" aria-hidden="true"></canvas>
 
 <script>
@@ -215,7 +224,6 @@ function stepBits(dt) {
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const COLORS = ['#c9483f', '#3f8568', '#4577b5', '#d39a2e', '#8f62a6'];
 const now0 = new Date(), xmas = now0.getMonth() === 11 && [24, 25].includes(now0.getDate());
-const newYear = now0.getMonth() === 0 && now0.getDate() === 1;
 let lastHat = '';
 function rollLook() {
   const L = {
@@ -372,7 +380,7 @@ function stepBalls(dt) {
     if (b.crack > 0 && !b.doomed) b.crack = Math.max(0, b.crack - dt * .08); // 慢慢凍回去
     if (b.free > 0) b.free -= dt;
     if (b === held) stepHeld(b, dt);
-    else {
+    else if (!b.lift) { // lift = 被幽浮吸起來
       b.vy += CFG.gravity * dt;
       const x = b.x;
       b.x += b.vx * dt; b.y += b.vy * dt;
@@ -430,7 +438,7 @@ function poke(b) { // 點雪人：跳一下並講話
   const base = rootOf(b);
   if (base.ground) base.vy = -260;
   base.leanV += rand(-2, 2);
-  say(b, catMode ? pick(['喵', '喵喵？', '呼嚕呼嚕']) : pick(learned.length && Math.random() < .6 ? learned : CFG.lines));
+  say(b, catMode ? pick(['喵', '喵喵？', '呼嚕呼嚕']) : pick(learned.length && Math.random() < .5 ? learned : [...CFG.lines, ...trend('poke'), ...trend('poke')]));
 }
 function shake() { // 點標題的雪花：像搖雪花球
   gust = 2.2;
@@ -452,6 +460,18 @@ const COMMANDS = [
   [/貓|喵|meow|\bcats?\b/i, () => { catMode = !catMode; }],
   [/雪崩|avalanche/i, () => { slideOff(1); slideOff(-1); }],
   [/鏟雪|plow/i, () => callPlow()],
+  [/狗|汪|柴犬|\bdogs?\b|woof/i, () => callDog()],
+  [/67|六七|six ?seven/i, () => { sixSeven = 6; }],
+  [/嘟嘟/, () => { dance = 7; }],
+  [/企鵝|penguin/i, () => callPenguin()],
+  [/ufo|外星/i, () => callUfo()],
+  [/極光|aurora/i, () => { aurora = 22; }],
+  [/天燈|元宵/, () => skyLanterns()],
+  [/紅包|恭喜|發財|過年/, () => { gifts('bao'); fireworks(); }],
+  [/粽|端午/, () => gifts('zong')], [/月餅|中秋/, () => gifts('cake')], [/南瓜|萬聖|halloween/i, () => gifts('pump')],
+  [/情人節|愛你|\blove\b/i, () => gifts('heart')],
+  [/生日|birthday/i, () => { for (const b of balls) if (b.look && !b.look.rare) b.look.hat = 'party'; confetti(); }],
+  [/claude|anthropic/i, () => '先去看一下授權條款喔'],
   [/暴風雪|blizzard/i, () => setLevel(2)], [/(^|[^風])大雪/, () => setLevel(1)], [/小雪/, () => setLevel(0)],
 ];
 function dropSnowman(k = rand(.2, .8), radii = [rand(25, 31), rand(19, 24)], look = rollLook()) { // 從天上掉一隻下來
@@ -471,14 +491,17 @@ function speak(text) {
   learned = [...learned.filter(q => q !== text), text].slice(-20);
   store.set('lines', JSON.stringify(learned));
   const man = pick(snowmen().filter(b => b.x > card.l && b.x < card.r)) || dropSnowman();
-  for (const [re, fn] of COMMANDS) if (re.test(text)) fn();
+  for (const [re, fn] of COMMANDS) if (re.test(text)) {
+    const reply = fn();
+    if (typeof reply === 'string') setTimeout(() => { if (balls.includes(man) && man.kid) say(man, reply); }, 2600);
+  }
   if (!plow) say(man, text);
 }
 /* 賀卡連結：名字、那句話、每隻雪人的長相都寫在網址 # 後面，不經過任何伺服器 */
 const PARTS = {
   eyes: ['dot', 'big', 'happy', 'coal', 'shades'], nose: ['carrot', 'short', 'button'],
   mouth: ['smile', 'coal', 'cat', 'grin', 'flat', 'tongue'],
-  hat: ['', 'top', 'beanie', 'santa', 'muffs', 'sprout', 'bucket', 'bow', 'crown'],
+  hat: ['', 'top', 'beanie', 'santa', 'muffs', 'sprout', 'bucket', 'bow', 'crown', 'party'],
   color: COLORS, color2: COLORS, side: [-1, 1], rare: ['', 'gold', 'flip'],
   scarf: [false, true], blush: [false, true], buttons: [false, true],
 };
@@ -586,12 +609,13 @@ function drawSky() { // 在雪人後面
   for (const p of sparks) { ctx.globalAlpha = clamp(p.life, 0, 1); dot(p.x, p.y, 1.6, p.c); }
   ctx.globalAlpha = 1;
   if (sleigh) drawSleigh();
+  drawLamps(); drawUfo();
 }
 function drawTalk() { // 在最上層
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const f of floats) {
-    ctx.globalAlpha = clamp(f.life, 0, 1); ctx.fillStyle = '#a9cbdc';
-    ctx.font = `${f.text === 'z' ? 20 - f.life * 4 : 18}px system-ui, sans-serif`; ctx.fillText(f.text, f.x, f.y);
+    ctx.globalAlpha = clamp(f.life, 0, 1); ctx.fillStyle = f.c || '#a9cbdc';
+    ctx.font = `${f.size ? f.size : f.text === 'z' ? 20 - f.life * 4 : 18}px system-ui, sans-serif`; ctx.fillText(f.text, f.x, f.y);
   }
   ctx.font = '14px system-ui, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
   for (const b of balls) {
@@ -611,6 +635,285 @@ function drawTalk() { // 在最上層
     ctx.fillStyle = '#23211f'; rows.forEach((q, i) => ctx.fillText(q.trim(), x, y + 1 + (i - (rows.length - 1) / 2) * 19));
   }
   ctx.globalAlpha = 1;
+}
+
+/* ---------- 時事與節日 ---------- */
+let trends = []; // 來自 trends.json：{ text, when: 'poke' | 'plow', from, until }，過期自動不講
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const trend = when => trends.filter(q => (q.when || 'poke') === when).map(q => q.text);
+fetch('trends.json').then(q => q.json()).then(list => {
+  const d = ymd(new Date());
+  trends = list.filter(q => typeof q.text === 'string' && !(q.from > d) && !(q.until < d)).map(q => ({ ...q, text: q.text.slice(0, 80) }));
+}).catch(() => {}); // 直接開檔案時讀不到，沒關係
+// 農曆節日用固定表：瀏覽器內建農曆在 2027、2030 會差一天。[春節, 元宵, 端午, 中秋, 生肖]
+const LUNAR = {
+  2027: ['02-06', '02-20', '06-09', '09-15', '羊'], 2028: ['01-26', '02-09', '05-28', '10-03', '猴'],
+  2029: ['02-13', '02-27', '06-16', '09-22', '雞'], 2030: ['02-03', '02-17', '06-05', '09-12', '狗'],
+  2031: ['01-23', '02-06', '06-24', '10-01', '豬'],
+};
+const everyone = text => { for (const o of snowmen()) say(o, text); };
+function holiday(d = new Date()) { // 今天是什麼日子，回傳要做的事
+  const day = ymd(d).slice(5), [ny, lantern, dragon, moon, zodiac] = LUNAR[d.getFullYear()] || [];
+  if (ny) {
+    const k = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(`${d.getFullYear()}-${ny}T00:00`)) / 864e5);
+    if (k >= 0 && k < 5) return () => { gifts('bao'); fireworks(); everyone(`${zodiac}年快樂，恭喜發財！`); };
+  }
+  if (day === lantern) return skyLanterns;
+  if (day === dragon) return () => gifts('zong');
+  if (day === moon) return () => { gifts('cake'); everyone('中秋快樂'); };
+  if (day === '12-24' || day === '12-25') return callSanta;
+  if (day === '01-01') return fireworks;
+  if (day === '02-14') return () => gifts('heart');
+  if (day === '04-01') return () => { for (const b of balls) if (b.look) b.look.rare = 'flip'; };
+  if (day === '10-31') return () => gifts('pump');
+}
+let countdown = null;
+function stepClock() { // 開著網頁跨年：倒數 10 秒，然後放煙火
+  const d = new Date(), left = Math.ceil((new Date(d.getFullYear() + 1, 0, 1) - d) / 1000);
+  if (left <= 10 && left !== countdown) { floats.push({ x: W / 2, y: card.t * .55, text: String(left), life: 1.1, size: 84, c: '#f0cb62' }); countdown = left; }
+  else if (countdown !== null && left > 10) { countdown = null; for (let i = 0; i < 3; i++) setTimeout(fireworks, i * 1800); confetti(); everyone(`${d.getFullYear()} 新年快樂！`); }
+}
+
+/* ---------- 天上掉的東西、天燈、極光、月亮 ---------- */
+let sixSeven = 0, aurora = 0, lamps = [], nextVisitor = rand(45, 80);
+function gifts(kind, n = 20) {
+  for (let i = 0; i < n; i++) prop(kind, rand(card.l + 10, card.r - 10), -rand(20, 420), rand(9, 13), rand(-15, 15), 0, { slow: rand(170, 260), life: 11, vr: rand(-3, 3) });
+}
+function confetti() {
+  for (let i = 0; i < 130; i++) sparks.push({ x: rand(card.l, card.r), y: card.t - rand(0, 60), vx: rand(-90, 90), vy: -rand(120, 420), life: rand(1.2, 2.6), c: pick(COLORS) });
+}
+function skyLanterns() {
+  for (let i = 0; i < 9; i++) lamps.push({ x: rand(.06, .94) * W, y: H + rand(20, 380), s: rand(.7, 1.25), p: rand(0, TAU) });
+}
+const GIFTS = {
+  bao() { box(-.62, -.95, 1.24, 1.9, .14, '#c9302c'); ctx.fillStyle = '#a82420'; ctx.beginPath(); ctx.moveTo(-.62, -.8); ctx.quadraticCurveTo(0, .1, .62, -.8); ctx.fill(); dot(0, -.32, .25, '#f0cb62'); },
+  zong() {
+    ctx.fillStyle = '#5f8a4d'; ctx.beginPath(); ctx.moveTo(0, -1); ctx.quadraticCurveTo(1.05, .5, .85, .75); ctx.lineTo(-.85, .75); ctx.quadraticCurveTo(-1.05, .5, 0, -1); ctx.fill();
+    ctx.strokeStyle = '#3f6334'; ctx.lineWidth = .07; line([0, -1], [-.25, .75]); ctx.strokeStyle = '#e9ddc0'; ctx.lineWidth = .12; line([-.72, .15], [.72, .02]);
+  },
+  cake() { for (let i = 0; i < 10; i++) dot(Math.cos(i / 10 * TAU) * .72, Math.sin(i / 10 * TAU) * .72, .27, '#b9722f'); dot(0, 0, .8, '#cf8a3f'); ctx.strokeStyle = '#a3622a'; ctx.lineWidth = .1; ctx.beginPath(); ctx.arc(0, 0, .48, 0, TAU); ctx.stroke(); },
+  pump() {
+    for (const [x, c] of [[-.45, '#d9752b'], [.45, '#d9752b'], [0, '#e88a3a']]) { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, 0, .55, .75, 0, 0, TAU); ctx.fill(); }
+    box(-.1, -1.05, .22, .4, .05, '#5f8a4d'); ctx.fillStyle = '#3a2413';
+    for (const k of [-1, 1]) { ctx.beginPath(); ctx.moveTo(k * .32, -.35); ctx.lineTo(k * .5, -.02); ctx.lineTo(k * .14, -.02); ctx.fill(); }
+    ctx.beginPath(); ctx.arc(0, .18, .36, 0, Math.PI); ctx.fill();
+  },
+  heart() { ctx.fillStyle = '#d9566a'; ctx.beginPath(); ctx.moveTo(0, .85); ctx.bezierCurveTo(-1.5, -.2, -.7, -1.15, 0, -.4); ctx.bezierCurveTo(.7, -1.15, 1.5, -.2, 0, .85); ctx.fill(); },
+};
+const moonPhase = (() => { // 0 新月、.5 滿月；照今天的日期算
+  const k = (Date.now() / 864e5 - 10962.76) / 29.530588853; return k - Math.floor(k);
+})();
+function drawBack() { // 最底層：月亮、極光
+  const r = clamp(W * .022, 13, 24), x = W - r * 3.2, y = r * 3, k = Math.cos(moonPhase * TAU);
+  dot(x, y, r, '#242424');
+  ctx.fillStyle = '#d9d5c8'; ctx.beginPath(); // 亮面 = 半圓 + 橢圓邊界
+  ctx.arc(x, y, r, -Math.PI / 2, Math.PI / 2, moonPhase > .5);
+  ctx.ellipse(x, y, Math.abs(k) * r, r, 0, Math.PI / 2, -Math.PI / 2, (moonPhase < .5) === (k > 0)); ctx.fill();
+  for (const [a, b, q] of [[-.3, -.25, .2], [.25, .3, .26], [.35, -.35, .12], [-.35, .4, .13]]) dot(x + a * r, y + b * r, q * r, 'rgba(60,58,52,.16)');
+  if (aurora > 0) {
+    const a = clamp(Math.min(aurora, 22 - aurora) / 3, 0, 1), w = Math.max(4, Math.round(W / 200));
+    for (let layer = 0; layer < 2; layer++) for (let i = 0; i <= W / w; i++) {
+      const u = i * w / W * 7 + layer * 2, wave = Math.sin(u + time * .35) + Math.sin(u * 2.3 - time * .5) * .5;
+      ctx.globalAlpha = a * (.2 + .14 * Math.sin(u * 5 + time * 1.3 + layer));
+      ctx.drawImage(auroraTex[layer], i * w, card.t * .3 + wave * 22 - card.t * .32 + layer * 22, w, card.t * .62);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+const auroraTex = [['rgba(130,90,200,0)', 'rgba(90,190,170,.9)', 'rgba(110,230,150,1)'], ['rgba(190,80,150,0)', 'rgba(120,110,210,.8)', 'rgba(90,210,190,.9)']].map(c => {
+  const q = document.createElement('canvas'), g = q.getContext('2d'); q.width = 1; q.height = 128;
+  const h = g.createLinearGradient(0, 0, 0, 128); c.forEach((v, i) => h.addColorStop(i * .4, v)); h.addColorStop(1, 'rgba(90,220,150,0)');
+  g.fillStyle = h; g.fillRect(0, 0, 1, 128); return q;
+});
+
+/* ---------- 狗 ---------- */
+const COATS = [
+  { main: '#d9924e', light: '#f3e2c8', dark: '#b8733a' },  // 柴
+  { main: '#5b5552', light: '#cfc7bd', dark: '#3f3a38' },  // 黑
+  { main: '#e9d9b8', light: '#fbf5e6', dark: '#c9ae80' },  // 奶油
+  { main: '#a5764f', light: '#f1e6d6', dark: '#7d5535' },  // 棕
+];
+let dog = null, dogIn = 5;
+function leap(c, x1, y1, h, T, then) { c.j = { x0: c.x, y0: c.y, x1, y1, h, T, t: 0, then }; if (x1 !== c.x) c.dir = Math.sign(x1 - c.x); }
+function stepLeap(c, dt) { // 拋物線跳躍，跳躍中回傳 true
+  const j = c.j;
+  if (!j) return false;
+  j.t += dt; const k = Math.min(1, j.t / j.T), y1 = j.y1 ?? surface(j.x1);
+  c.x = j.x0 + (j.x1 - j.x0) * k; c.y = j.y0 + (y1 - j.y0) * k - j.h * 4 * k * (1 - k);
+  if (k >= 1) { c.j = null; if (j.then) j.then(); }
+  return true;
+}
+function callDog() {
+  if (dog) { if (!dog.j && dog.st !== 'ride') { dog.st = 'run'; dog.to = clamp(pointer.seen ? pointer.x : W / 2, card.l + 40, card.r - 40); dog.t = 6; } bark(); return; }
+  dog = { x: card.l - 90, y: card.t + 150, dir: 1, st: 'sit', t: 1.6, step: 0, coat: pick(COATS), happy: 2, carrot: null };
+  leap(dog, card.l + rand(60, 110), null, 90, .8, () => { puff(dog.x, dog.y, 10, 120); bark(); });
+}
+function bark(text = pick(['汪！', '汪汪！', '嗷嗚～'])) { if (dog && !floats.some(f => f.bark)) floats.push({ bark: true,  x: dog.x + dog.dir * 26, y: dog.y - 46, text, life: 1.5 }); }
+function petDog() {
+  dog.happy = 3; idle = 0;
+  for (let i = 0; i < 4; i++) floats.push({ x: dog.x + rand(-16, 16), y: dog.y - rand(36, 56), text: '♥', life: rand(1, 1.8), c: '#e0707f' });
+  if (dog.j || dog.st === 'ride') return;
+  dog.st = 'sit'; dog.t = 2.2; leap(dog, dog.x, null, 24, .35);
+  if (Math.random() < .4) bark();
+}
+function giveBack() { if (dog.carrot) { dog.carrot.look.noseOff = false; dog.carrot = null; } }
+function stepDog(dt) {
+  if (!dog) { if ((dogIn -= dt) < 0 && !plow) callDog(); return; }
+  const d = dog; d.happy = Math.max(0, d.happy - dt); d.t -= dt;
+  if (stepLeap(d, dt)) return;
+  if (d.st === 'ride') { // 搭鏟雪車
+    if (!plow || plow.x > card.r - 70) { d.st = 'sit'; d.t = 2; leap(d, card.r - 190, null, 60, .6); return; }
+    d.x = plow.x - 24; d.y = plow.y - 53; d.dir = 1;
+    if (Math.random() < dt * .7) bark();
+    return;
+  }
+  if (plow) { // 車來了：跳上後斗，不會被鏟到
+    if (plow.landed && plow.x < card.r - 160) { d.st = 'ride'; giveBack(); leap(d, plow.x - 24 + (card.r - card.l) / 4.2 * .55, card.t - 53, 80, .55); return; }
+    if (d.st !== 'run' && plow.x < card.r - 160) { d.st = 'run'; d.to = card.l + (card.r - card.l) * .6; d.t = 3; }
+  }
+  d.x = clamp(d.x, card.l + 24, card.r - 24);
+  d.y += (surface(d.x) + 1 - d.y) * Math.min(1, dt * 14);
+  const toy = held && held.ground && Math.abs(held.vx) > 25 ? held : balls.find(b => !b.par && !b.kid && b !== held && b.ground && Math.abs(b.vx) > 60);
+  if (toy && !d.carrot) { d.st = 'run'; d.to = toy.x - Math.sign(toy.vx) * (toy.r + 30); d.t = .8; } // 追雪球
+  else if (idle > CFG.sleepAfter) { d.st = 'sleep'; d.t = 1; if (Math.random() < dt * .7) floats.push({ x: d.x + d.dir * 16, y: d.y - 20, text: 'z', life: 2 }); return; }
+  if (d.st === 'walk' || d.st === 'run') {
+    const to = clamp(d.to, card.l + 26, card.r - 26), gap = to - d.x, v = d.st === 'run' ? 190 : 46;
+    if (Math.abs(gap) > 5) { d.dir = Math.sign(gap); d.x += clamp(gap, -v * dt, v * dt); d.step += dt * (d.st === 'run' ? 19 : 9); if (d.st === 'run' && Math.random() < dt * 14) puff(d.x - d.dir * 12, d.y, 1, 60); }
+    else if (d.prey) { // 偷紅蘿蔔
+      const b = d.prey; d.prey = null;
+      if (balls.includes(b) && b.par && b.look && !b.look.noseOff && b.look.nose !== 'button') {
+        b.look.noseOff = true; d.carrot = b; say(b, pick(['我的鼻子！', '還我鼻子！', '那不是零食！']));
+        d.st = 'run'; d.to = d.x > W / 2 ? card.l + 60 : card.r - 60; d.t = 7; return;
+      }
+      d.t = 0;
+    } else d.t = Math.min(d.t, d.carrot ? d.t : .3);
+  } else if (d.st === 'dig' && Math.random() < dt * 22) chunk(d.x + d.dir * 10, d.y - 4, rand(2, 4.5), -d.dir * rand(60, 170), -rand(110, 240), 3);
+  if (d.t > 0) return;
+  giveBack();
+  const men = snowmen().filter(o => o !== held && inCard(o.x)), q = Math.random();
+  if (q < .16 && men.length && !catMode) { const b = topOf(pick(men)); d.prey = b; d.st = 'walk'; d.to = b.x - Math.sign(b.x - d.x || 1) * (rootOf(b).r + 16); d.t = 14; }
+  else if (q < .5) { d.st = 'walk'; d.to = rand(card.l + 30, card.r - 30); d.t = 9; }
+  else if (q < .64) { d.st = 'dig'; d.t = rand(1.2, 2.2); }
+  else { d.st = 'sit'; d.t = rand(2.5, 6); if (Math.random() < .25) bark(); }
+}
+const limb = (color, w, ...pts) => { ctx.strokeStyle = color; ctx.lineWidth = w; line(...pts); };
+function tri(color, ...pts) { ctx.fillStyle = color; ctx.beginPath(); for (const [x, y] of pts) ctx.lineTo(x, y); ctx.fill(); }
+function oval(x, y, a, b, rot, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(x, y, a, b, rot, 0, TAU); ctx.fill(); }
+function drawDog() {
+  const d = dog; if (!d) return;
+  const { main, light, dark } = d.coat, sit = !d.j && (d.st === 'sit' || d.st === 'ride'), nap = !d.j && d.st === 'sleep';
+  const wag = Math.sin(time * (d.happy > 0 || d.st === 'ride' ? 22 : 8)) * (nap ? 0 : .35), air = !!d.j;
+  ctx.save(); ctx.translate(d.x, d.y); ctx.scale(d.dir, 1); ctx.lineCap = ctx.lineJoin = 'round';
+  let hx = 17, hy = -29; // 頭的位置
+  const tail = (x, y) => { ctx.save(); ctx.translate(x, y); ctx.rotate(wag); ctx.strokeStyle = main; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(-2, -7, 6.5, 1.2, 5.2); ctx.stroke(); ctx.restore(); };
+  if (nap) {
+    oval(0, -8, 18, 9, 0, main); oval(-14, -5, 8, 4, .3, dark); hx = 12; hy = -9;
+  } else if (sit) {
+    tail(-13, -7); oval(-3, -14, 9.5, 14, .35, main); oval(-7, -7, 8.5, 7, 0, main); oval(4, -16, 5, 9, .2, light);
+    limb(dark, 4.5, [2, -10], [3, -1]); limb(main, 4.5, [7, -12], [8, -1]); limb(light, 4.5, [-8, -1.5], [-2, -1.5]); hx = 8; hy = -32;
+  } else {
+    const run = d.st === 'run' || air, sw = air ? 1 : Math.sin(d.step) * (d.st === 'dig' ? 0 : 1), amp = run ? 8 : 4.5;
+    if (d.st === 'dig') { ctx.rotate(.22); }
+    const paw = d.st === 'dig' ? Math.sin(time * 26) * 5 : 0;
+    tail(-15, -21);
+    limb(dark, 4.5, [-10, -13], [-10 - sw * amp, -1]); limb(dark, 4.5, [10, -13], [10 + (air ? amp : -sw * amp) + paw, -1]);
+    ctx.fillStyle = main; ctx.beginPath(); ctx.roundRect(-18, -26, 33, 15, 7.5); ctx.fill(); oval(2, -13, 10, 3.5, 0, light);
+    limb(main, 4.5, [-13, -14], [-13 + (air ? -amp - 3 : sw * amp), -1]); limb(main, 4.5, [7, -14], [7 + (air ? amp + 5 : sw * amp) - paw, -1]);
+    hy += Math.sin(d.step * 2) * .8;
+  }
+  const tilt = d.happy > 0 ? Math.sin(time * 5) * .1 : 0;
+  ctx.translate(hx, hy); ctx.rotate(tilt);
+  tri(dark, [-6, -5], [-4.5, -14.5], [1, -8]); oval(0, 0, 9, 8.6, 0, main);
+  if (!nap) limb('#c9483f', 3.6, [-7, 6.5], [-1, 9], [4, 8]);           // 項圈
+  tri(main, [0, -7], [4.5, -15], [7.5, -4.5]); tri('#e3a3a3', [2.6, -7.5], [4.7, -12], [6, -6]);
+  oval(5.5, 3, 6.5, 4.4, 0, light); oval(11.2, 1.2, 2, 1.6, 0, '#23211f');
+  if (nap || (d.happy > 0 && !air)) { ctx.strokeStyle = '#23211f'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(3.4, nap ? -2.4 : -1, 1.9, nap ? 0 : Math.PI, nap ? Math.PI : TAU); ctx.stroke(); }
+  else dot(3.6, -1.8, 1.45, '#23211f');
+  if (!nap && !d.carrot && (d.happy > 0 || d.st === 'run' || d.st === 'ride')) { ctx.fillStyle = '#d9707a'; ctx.beginPath(); ctx.roundRect(6.5, 5, 3.6, 6, [0, 0, 2, 2]); ctx.fill(); } // 吐舌頭
+  if (d.carrot) tri('#dd6443', [7, 3], [8, 7], [22, 4]);
+  ctx.restore();
+}
+
+/* ---------- 路過的：企鵝、幽浮 ---------- */
+let pen = null, ufo = null;
+function callPenguin() { // 頭也不回往遠方走的那隻
+  if (pen) return;
+  pen = { x: card.l - 70, y: card.t + 130, dir: 1, st: 'walk', t: 0, step: 0 };
+  leap(pen, card.l + 40, null, 80, .8);
+}
+function stepPenguin(dt) {
+  const q = pen; if (!q) return;
+  if (stepLeap(q, dt)) return;
+  if (q.y > H) { pen = null; return; }
+  q.y = surface(q.x) + 1; q.t += dt;
+  const bye = () => { q.st = 'slide'; leap(q, card.r + 130, H + 80, 90, 1.1); };
+  if (plow) { bye(); return; }
+  if (q.st === 'walk') {
+    q.x += 30 * dt; q.step += dt * 7;
+    if (!q.stopped && q.x > (card.l + card.r) / 2) { q.stopped = true; q.st = 'look'; q.t = 0; }
+    if (q.x > card.r - 90) q.st = 'slide';
+  } else if (q.st === 'look') { // 回頭看一眼，然後繼續走
+    q.dir = q.t > .6 && q.t < 2 ? -1 : 1;
+    if (q.t > 1 && !q.said) { q.said = true; floats.push({ x: q.x, y: q.y - 50, text: '……', life: 1.6 }); }
+    if (q.t > 2.8) q.st = 'walk';
+  } else { q.x += 210 * dt; if (Math.random() < dt * 20) puff(q.x - 14, q.y, 1, 70); if (q.x > card.r - 12) bye(); }
+}
+function drawPenguin() {
+  const q = pen; if (!q) return;
+  ctx.save(); ctx.translate(q.x, q.y); ctx.scale(q.dir, 1); ctx.lineCap = 'round';
+  if (q.st === 'slide') { ctx.translate(0, -9); ctx.rotate(1.45); ctx.translate(0, 16); } else ctx.rotate(Math.sin(q.step) * .12);
+  oval(-4, -1.5, 5, 2.2, 0, '#e39a35'); oval(5, -1.5, 5, 2.2, 0, '#e39a35');
+  oval(0, -17, 11, 16, 0, '#46515f'); oval(3, -14, 7.5, 12, 0, '#f3f1ec');
+  limb('#38414d', 4.5, [-5, -23], [-9 + Math.sin(q.step) * 2, -11]);
+  oval(1, -34, 8.5, 8, 0, '#46515f'); oval(4.5, -32.5, 5, 5, 0, '#f3f1ec'); dot(4.5, -35, 1.4, '#23211f'); tri('#e39a35', [8, -34.5], [15, -31.8], [8, -30.4]);
+  ctx.restore();
+}
+function callUfo() {
+  if (ufo || plow) return;
+  const b = pick(snowmen().filter(o => o !== held && inCard(o.x))) || dropSnowman();
+  ufo = { x: -90, y: clamp(card.t - 250, 46, 200), st: 'in', b, t: 0 };
+}
+function stepUfo(dt) {
+  const u = ufo; if (!u) return;
+  const b = u.b; u.t += dt;
+  if (u.st !== 'out' && (!balls.includes(b) || b.par || !b.kid || b === held || plow || b.tip)) { b.lift = false; u.st = 'out'; }
+  if (u.st === 'in') { u.x += clamp((b.x - u.x) * 2.2, -330, 330) * dt; if (Math.abs(b.x - u.x) < 4 && b.ground) { u.st = 'up'; b.lift = true; say(b, '欸？欸欸欸？'); } }
+  else if (u.st === 'up') { b.y -= 70 * dt; b.x = u.x; b.lean = Math.sin(time * 4) * .14; if (topOf(b).y < u.y + 34 || u.t > 9) { u.st = 'swap'; u.t = 0; fog(b.x, b.y, 8, 26); topOf(b).look = rollLook(); topOf(b).face = 0; } }
+  else if (u.st === 'swap') { if (u.t > .9) u.st = 'down'; }
+  else if (u.st === 'down') { b.y += 80 * dt; if (b.y > surface(b.x) - b.r) { b.lift = false; b.vy = 0; b.safe = true; u.st = 'out'; say(b, pick(['我剛剛去哪了？', '他們幫我換造型', '不要問，很可怕'])); } }
+  else { u.x += 420 * dt; u.y -= 60 * dt; if (u.x > W + 120) ufo = null; }
+}
+function drawUfo() {
+  const u = ufo; if (!u) return;
+  const y = u.y + Math.sin(time * 3) * 4;
+  if (u.b.lift) {
+    const s = surface(u.x), g = ctx.createLinearGradient(0, y, 0, s); g.addColorStop(0, 'rgba(170,235,190,.42)'); g.addColorStop(1, 'rgba(170,235,190,.06)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(u.x - 16, y + 6); ctx.lineTo(u.x + 16, y + 6); ctx.lineTo(u.x + 54, s); ctx.lineTo(u.x - 54, s); ctx.fill();
+  }
+  oval(u.x, y - 9, 19, 17, 0, '#a9cbdc'); oval(u.x, y - 11, 6, 8, 0, '#6fae6a'); dot(u.x - 2.4, y - 13, 1.5, '#23211f'); dot(u.x + 2.4, y - 13, 1.5, '#23211f');
+  oval(u.x, y, 46, 12, 0, '#8b8f99'); oval(u.x, y - 3, 34, 6, 0, '#a6abb5');
+  for (let i = -2; i <= 2; i++) dot(u.x + i * 16, y + 4 - Math.abs(i), 2.6, Math.sin(time * 5 + i * 1.3) > 0 ? '#f0cb62' : '#6d6a55');
+}
+function stepVisitors(dt) {
+  sixSeven = Math.max(0, sixSeven - dt); aurora = Math.max(0, aurora - dt);
+  if (sixSeven > 0) for (const o of snowmen()) if (Math.random() < dt * .9) floats.push({ x: topOf(o).x + rand(-20, 20), y: topOf(o).y - 40, text: pick(['6', '7']), life: 1.4 });
+  for (const q of lamps) { q.y -= 34 * q.s * dt; q.x += Math.sin(time * .6 + q.p) * 8 * dt; }
+  lamps = lamps.filter(q => q.y > -60);
+  if ((nextVisitor -= dt) < 0) { nextVisitor = rand(70, 150); if (!calm && !plow) pick([callPenguin, callPenguin, callUfo, () => { aurora = 22; }])(); }
+  stepDog(dt); stepPenguin(dt); stepUfo(dt); stepClock();
+}
+const glowTex = (() => {
+  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 96;
+  const q = g.createRadialGradient(48, 48, 4, 48, 48, 48); q.addColorStop(0, 'rgba(255,170,80,.8)'); q.addColorStop(1, 'rgba(255,140,50,0)');
+  g.fillStyle = q; g.fillRect(0, 0, 96, 96); return c;
+})();
+function drawLamps() {
+  for (const q of lamps) {
+    ctx.save(); ctx.translate(q.x, q.y); ctx.scale(q.s, q.s); ctx.rotate(Math.sin(time * .8 + q.p) * .07);
+    ctx.globalAlpha = .55 + Math.sin(time * 6 + q.p) * .1; ctx.drawImage(glowTex, -48, -48, 96, 96); ctx.globalAlpha = 1;
+    ctx.fillStyle = '#e8843a'; ctx.beginPath(); ctx.moveTo(-11, 15); ctx.lineTo(-15, -10); ctx.quadraticCurveTo(0, -24, 15, -10); ctx.lineTo(11, 15); ctx.fill();
+    oval(0, 8, 7, 8, 0, '#ffd27a'); ctx.restore();
+  }
 }
 
 /* ---------- 碎裂：雪塊、掉落的配件、裂縫、雪崩、雪霧 ---------- */
@@ -739,8 +1042,9 @@ function stepDebris(dt) {
     if (c.wait > 0) { c.wait -= dt; continue; }
     c.t += dt; c.life -= dt;
     c.vy += CFG.gravity * .8 * dt;
+    if (c.slow) c.vy = Math.min(c.vy, c.slow);
     c.x += c.vx * dt; c.y += c.vy * dt; c.rot += c.vr * dt;
-    const half = c.r * (c.kind === 'ice' ? .7 : c.kind === 'hat' ? -.7 : .15); // 各種東西貼地的高度
+    const half = c.r * (c.kind === 'ice' ? .7 : c.kind === 'hat' ? -.7 : GIFTS[c.kind] ? .75 : .15); // 各種東西貼地的高度
     if (p && c.x > p.x - 54 && c.x < p.x + BLADE + c.r * .5) {
       const top = card.t - truckTop(c.x - p.x);
       if (c.y + half > top) {
@@ -795,7 +1099,8 @@ function drawDebris() {
       }
     } else {
       ctx.rotate(c.rot); ctx.scale(c.r, c.r); ctx.lineCap = 'round';
-      if (c.kind === 'hat') HATS[c.L.hat](c.L);
+      if (GIFTS[c.kind]) GIFTS[c.kind]();
+      else if (c.kind === 'hat') HATS[c.L.hat](c.L);
       else if (c.kind === 'stick') { ctx.strokeStyle = '#57504a'; ctx.lineWidth = .085; line([-.33, 0], [.33, 0]); line([.05, 0], [.23, -.24]); line([.09, 0], [.29, .18]); }
       else { ctx.fillStyle = '#dd6443'; ctx.beginPath(); ctx.moveTo(-.35, -.11); ctx.lineTo(.45, .02); ctx.lineTo(-.35, .12); ctx.quadraticCurveTo(-.45, 0, -.35, -.11); ctx.fill(); }
     }
@@ -814,7 +1119,7 @@ function callPlow() {
   plow = { x: card.l + 52, y: -30, vy: 0, rot: 0, landed: false, wheel: 0 };
   dance = 0;
   $('plow').disabled = true;
-  for (const o of snowmen()) if (o !== held) say(o, pick(['快跑！', '救命啊', '等等，我還沒融化', '不要推我', '再見了各位']));
+  for (const o of snowmen()) if (o !== held) say(o, pick(['快跑！', '救命啊', '等等，我還沒融化', '不要推我', '再見了各位', ...trend('plow'), ...trend('plow')]));
 }
 function stepPlow(dt) {
   const p = plow;
@@ -1018,7 +1323,8 @@ function drawFace(b, L) {
     dot(d * .26, .16, .07, '#d9707a');
     ctx.strokeStyle = '#6b655f'; ctx.lineWidth = .035;
     for (const s of [-1, 1]) for (const k of [-1, 1]) line([d * .2 + s * .5, .24 + k * .05], [d * .2 + s * .95, .22 + k * .13]);
-  } else if (L.nose === 'button') dot(d * .3, .13, .12, '#dd6443');
+  } else if (L.noseOff) { /* 被狗叼走了 */ }
+  else if (L.nose === 'button') dot(d * .3, .13, .12, '#dd6443');
   else {
     const x = d * .2, len = d * (L.nose === 'short' ? .42 : .8), h = .1;
     ctx.fillStyle = '#dd6443'; ctx.beginPath();
@@ -1061,6 +1367,11 @@ const HATS = {
     ctx.translate(L.side * .5, -.86); ctx.rotate(L.side * .45); ctx.fillStyle = L.color;
     for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * .42, -.25); ctx.quadraticCurveTo(s * .52, 0, s * .42, .25); ctx.fill(); }
     dot(0, 0, .12, '#ecebe8');
+  },
+  party(L) {
+    ctx.fillStyle = L.color; ctx.beginPath(); ctx.moveTo(-.5, -.76); ctx.lineTo(0, -1.75); ctx.lineTo(.5, -.76); ctx.quadraticCurveTo(0, -.62, -.5, -.76); ctx.fill();
+    for (const [x, y] of [[-.18, -.95], [.16, -1.05], [0, -1.32]]) dot(x, y, .07, '#f7f6f3');
+    dot(0, -1.75, .14, '#f0cb62');
   },
   crown() {
     ctx.fillStyle = '#e3a72f'; ctx.beginPath();
@@ -1107,7 +1418,8 @@ function drawArms(b, lean) {
   for (const s of [-1, 1]) {
     ctx.save();
     ctx.scale(s, 1); ctx.translate(r * .74, -r * .12);
-    ctx.rotate(-.5 + lean * s * 2); ctx.scale(b.arms, b.arms);
+    ctx.rotate(-.5 + lean * s * 2 + (sixSeven > 0 ? s * Math.sin(time * 8) * .55 : 0)); // 67：兩手一上一下
+     ctx.scale(b.arms, b.arms);
     ctx.beginPath();
     ctx.moveTo(0, 0); ctx.lineTo(r * .66, 0);
     ctx.moveTo(r * .38, 0); ctx.lineTo(r * .56, -r * .24);
@@ -1119,6 +1431,7 @@ function drawArms(b, lean) {
 }
 function draw() {
   ctx.clearRect(0, 0, W, H);
+  drawBack();
   ctx.fillStyle = '#ecebe8';
   for (const f of flakes) {
     ctx.globalAlpha = .3 + f.z * .5;
@@ -1151,6 +1464,7 @@ function draw() {
   ctx.fill();
   drawCracks();
   drawPlow();
+  drawPenguin(); drawDog();
   drawDebris();
   ctx.fillStyle = '#ecebe8';
 
@@ -1191,6 +1505,7 @@ addEventListener('pointerdown', e => {
   if (now - lastTap.t < 320 && Math.hypot(x - lastTap.x, y - lastTap.y) < 14 && balls.includes(lastTap.b)) {
     swallow = true; smash(lastTap.b); lastTap.b = null; return;
   }
+  if (dog && Math.hypot(x - dog.x, y - dog.y + 18) < 24) { swallow = true; lastTap.b = null; petDog(); return; }
   let b = hitBall(x, y), fresh = false;
   if (!b && hitSnow(x, y)) { b = newBall(x, surface(x) - 7, 7); fresh = true; }
   if (!b) return;
@@ -1204,7 +1519,7 @@ function take() {
   const { b, x, y, id, fresh } = press;
   press = null;
   detach(b);
-  b.tip = b.doomed = false; // 及時抓住就得救
+  b.tip = b.doomed = b.lift = false; // 及時抓住就得救
   held = b; grab = { id, dx: b.x - x, dy: b.y - y, fresh };
   root.classList.remove('grab'); root.classList.add('grabbing');
 }
@@ -1213,7 +1528,7 @@ addEventListener('pointermove', e => {
   pointer = { x: e.clientX, y: e.clientY, seen: true }; idle = 0;
   if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 5) take();
   if (!held) root.classList.toggle('grab', !e.buttons &&
-    !!(hitBall(e.clientX, e.clientY) || hitSnow(e.clientX, e.clientY)));
+    !!((dog && Math.hypot(e.clientX - dog.x, e.clientY - dog.y + 18) < 24) || hitBall(e.clientX, e.clientY) || hitSnow(e.clientX, e.clientY)));
 });
 for (const type of ['pointerup', 'pointercancel'])
   addEventListener(type, e => {
@@ -1267,7 +1582,7 @@ let prev = 0;
 function frame(now) {
   const dt = clamp((now - prev) / 1000, .001, 1 / 30);
   prev = now; time += dt;
-  stepFlakes(dt); stepSnow(dt); stepBits(dt); stepEggs(dt);
+  stepFlakes(dt); stepSnow(dt); stepBits(dt); stepEggs(dt); stepVisitors(dt);
   stepPlow(dt); stepDebris(dt); stepBalls(dt / 2); stepBalls(dt / 2);
   draw();
   requestAnimationFrame(frame);
@@ -1278,8 +1593,8 @@ addEventListener('resize', layout);
 new ResizeObserver(layout).observe(document.querySelector('main'));
 requestAnimationFrame(frame);
 if (location.hash.length > 1) openCard();
-if (xmas) setTimeout(callSanta, 6000);      // 12/24、12/25 聖誕老人自己會來
-if (newYear) setTimeout(fireworks, 4000);   // 元旦放煙火
+const party = holiday();
+if (party) setTimeout(party, 6000); // 節日彩蛋自己會來
 </script>
 </body>
 </html>
