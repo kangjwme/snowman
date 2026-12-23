@@ -1,0 +1,1285 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>堆雪人</title>
+<meta name="description" content="看雪慢慢積起來，用滑鼠滾雪球、堆雪人。">
+<meta name="theme-color" content="#161616">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='22' r='9' fill='%23ecebe8'/><circle cx='16' cy='10' r='7' fill='%23ecebe8'/><circle cx='14' cy='9' r='1.2'/><circle cx='19' cy='9' r='1.2'/><path d='M16 11l9 1-9 2z' fill='%23dd6443'/></svg>">
+<style>
+  :root {
+    --bg: #161616; --card: #272727; --line: #383838;
+    --ink: #ecebe8; --muted: #a3a19c; --ice: #a9cbdc;
+    --serif: "Iowan Old Style", "Palatino Linotype", Georgia, "Songti TC", "Noto Serif TC", serif;
+    --sans: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    padding: 24px max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); overflow: hidden;
+    background: var(--bg); color: var(--ink); font-family: var(--sans);
+    touch-action: none; -webkit-tap-highlight-color: transparent;
+  }
+  main { width: 100%; max-width: clamp(660px, 42vw, 960px); margin-top: 16vh; margin-top: 16svh; }
+  h1 {
+    margin: 0 0 40px; text-align: center; text-wrap: balance;
+    font: 400 clamp(26px, 5.4vw, 38px)/1.25 var(--serif);
+  }
+  h1 svg { cursor: pointer; width: .86em; height: .86em; margin-right: .3em; vertical-align: -.1em; stroke: var(--ice); }
+  #name { outline: none; border-radius: 4px; cursor: text; }
+  #name:empty::before { content: attr(data-placeholder); color: var(--muted); }
+  #name:focus { box-shadow: 0 2px 0 var(--ice); }
+  #card {
+    padding: 20px 16px 12px; border: 1px solid var(--line); border-radius: 18px; background: var(--card);
+  }
+  textarea {
+    display: block; width: 100%; height: 56px; padding: 0; resize: none; border: 0; outline: 0;
+    background: none; color: inherit; font: 16px/1.5 var(--sans); touch-action: pan-y;
+  }
+  textarea::placeholder { color: var(--muted); opacity: 1; }
+  #card:focus-within { border-color: #5a5a5a; }
+  .bar { display: flex; justify-content: space-between; margin: 0 -8px; }
+  button {
+    min-height: 40px; padding: 0 10px; border: 0; border-radius: 9px;
+    background: none; color: var(--ink); font: 14px var(--sans); cursor: pointer;
+  }
+  .bar { gap: 4px; } .bar div { display: flex; } button { white-space: nowrap; }
+  @media (max-width: 380px) { button { padding: 0 7px; font-size: 13px; } }
+  @media (max-height: 420px) { main { margin-top: 24svh; } h1 { margin-bottom: 32px; } }
+  button:disabled { color: var(--muted); cursor: default; background: none; }
+  button:hover:enabled { background: #353535; }
+  button:focus-visible { outline: 2px solid var(--ice); }
+  button span { color: var(--muted); margin-right: .4em; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .grab, .grab * { cursor: grab !important; }
+  .grabbing, .grabbing * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1><svg viewBox="0 0 24 24" fill="none" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9.5 3.5 12 6l2.5-2.5M9.5 20.5 12 18l2.5 2.5M3.4 10.6l3.4-1-.9-3.4M20.6 13.4l-3.4 1 .9 3.4M5.9 17.8l.9-3.4-3.4-1M18.1 6.2l-.9 3.4 3.4 1"/></svg>Season’s greetings, <span id="name" contenteditable="true" role="textbox" aria-label="你的名字" data-placeholder="你的名字" spellcheck="false"></span></h1>
+  <div id="card">
+    <textarea id="wish" aria-label="要雪人說的話" maxlength="80" enterkeyhint="send" placeholder="打句話按 Enter，雪人會幫你說"></textarea>
+    <div class="bar">
+      <button id="level" type="button"><span>雪量</span><b style="font-weight:500"></b></button>
+      <div><button id="plow" type="button">召喚鏟雪車</button><button id="share" type="button" aria-live="polite">複製賀卡連結</button></div>
+    </div>
+  </div>
+</main>
+<canvas id="c" aria-hidden="true"></canvas>
+
+<script>
+'use strict';
+/* ---------- 可以自己調的參數 ---------- */
+const CFG = {
+  gravity: 1500,      // 重力 px/s²
+  growth: 1.5,        // 滾雪球長大的速度
+  snowDepth: 7,       // 一開始的積雪厚度 px
+  refill: 0.6,        // 被滾掉的雪回補到起始厚度的速度 px/s
+  pile: 0.08,         // 之後持續往上積的速度 px/s（會再乘上雪量），0 = 不再積高
+  slope: 1.6,         // 雪堆可以多陡，越大堆得越高
+  maxStack: 3,        // 一個雪人最多幾顆球
+  rare: .08,          // 稀有雪人的機率
+  sleepAfter: 45,     // 幾秒沒動靜雪人會睡著
+  lines: ['好冷喔', '你好呀', '鼻子不能吃', '再堆一隻陪我', '不要開暖氣', '這造型還行吧', '哈啾！', '夏天見不到我', '輕一點啦'],
+  levels: [['小雪', .6], ['大雪', 1.4], ['暴風雪', 4]],
+};
+
+const $ = id => document.getElementById(id);
+const canvas = $('c'), ctx = canvas.getContext('2d'), root = document.documentElement;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+const TAU = Math.PI * 2;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let W = 0, H = 0, level = 0, time = 0, wind = 0;
+let card = null;                 // {l, t, r, b, rad}
+let snow = new Float32Array(0);  // 每一欄的積雪高度
+let depth = new Float32Array(0); // 每一欄想回補到的高度
+const COL = 3;
+let flakes = [], balls = [], bits = [];
+let held = null, grab = null, pointer = { x: 0, y: 0, seen: false };
+
+/* ---------- 版面 ---------- */
+function layout() {
+  const old = card, dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const q = $('card').getBoundingClientRect();
+  card = { l: q.left, t: q.top, r: q.right, b: q.bottom, rad: 18 };
+
+  const n = Math.ceil(q.width / COL) + 1;
+  if (n !== snow.length) {
+    const prev = snow, phase = rand(0, 99);
+    snow = new Float32Array(n); depth = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const wave = Math.sin(i * .045 + phase) * .28 + Math.sin(i * .13 + phase * 2) * .14;
+      const edge = clamp(Math.min(i, n - 1 - i) * COL / 26, .12, 1);
+      depth[i] = CFG.snowDepth * (1 + wave) * edge;
+      snow[i] = prev.length ? prev[Math.floor(i / n * prev.length)] : depth[i];
+    }
+  }
+  if (old) for (const b of balls) {
+    b.x = card.l + (b.x - old.l) / (old.r - old.l) * (card.r - card.l);
+    b.y += card.t - old.t;
+  }
+  const want = flakeCount();
+  while (flakes.length < want) flakes.push(newFlake(true));
+  flakes.length = want;
+}
+const flakeCount = () =>
+  Math.round(clamp(W * H / 11000, 30, 150) * CFG.levels[level][1] * (calm ? .4 : 1));
+
+/* ---------- 積雪 ---------- */
+const colAt = x => clamp(Math.round((x - card.l) / COL), 0, snow.length - 1);
+function baseY(x) { // 卡片上緣，含圓角
+  const d = Math.max(card.l + card.rad - x, x - card.r + card.rad, 0);
+  return card.t + card.rad - Math.sqrt(Math.max(0, card.rad ** 2 - d * d));
+}
+const surface = x => baseY(x) - snow[colAt(x)]; // 雪面的 y
+function addSnow(x, area, spread) {
+  const c = colAt(x), k = Math.max(1, Math.round(spread / COL));
+  for (let i = -k; i <= k; i++) {
+    const j = c + i;
+    if (j < 2 || j > snow.length - 3) continue;
+    const w = (1 + Math.cos(i / (k + 1) * Math.PI)) / 2;
+    snow[j] += area * w / (k + 1) / COL;
+  }
+}
+function stepSnow(dt) {
+  const rate = CFG.refill * CFG.levels[level][1] ** .6 * dt;
+  const pile = CFG.pile * CFG.levels[level][1] * dt, last = snow.length - 1;
+  for (let i = 0; i <= last; i++) snow[i] += snow[i] < depth[i] ? rate : pile;
+  snow[0] = Math.min(snow[0], depth[0]); snow[last] = Math.min(snow[last], depth[last]); // 從兩側滑落
+  // 太陡就往旁邊滑；視窗矮的時候堆緩一點，雪人才不會被頂出畫面
+  const steep = clamp((card.t - 160) / (last / 2), .3, CFG.slope);
+  for (let k = 0; k < (plow ? 2 : 6); k++) for (let i = 0; i < last; i++) {
+    const d = snow[i] - snow[i + 1], over = Math.abs(d) - steep * (.3 + 1.4 * Math.abs(2 * i / last - 1)); // 中間緩、兩側陡，堆成圓頂
+    const m = (k ? 0 : d * .02) + (over > 0 ? Math.sign(d) * over * .25 : 0);
+    snow[i] -= m; snow[i + 1] += m;
+  }
+}
+function rollThrough(b, dist) { // 雪球滾過去，把雪黏起來
+  if (b.kid || b.x < card.l || b.x > card.r) return;
+  const k = Math.max(2, Math.round(b.r * .5 / COL)), c = colAt(b.x);
+  const part = 1 - Math.exp(-Math.abs(dist) / 9);
+  let got = 0;
+  for (let j = Math.max(0, c - k); j <= Math.min(snow.length - 1, c + k); j++) {
+    const take = clamp(snow[j] - .9, 0, 8) * part;
+    snow[j] -= take; got += take * COL;
+  }
+  b.r = Math.sqrt(b.r * b.r + got * CFG.growth / Math.PI);
+}
+
+/* ---------- 雪花與雪屑 ---------- */
+function newFlake(anywhere) {
+  const z = Math.random();
+  return { x: rand(-60, W + 60), y: anywhere ? rand(-20, H) : rand(-40, -5), z,
+    s: .8 + z * 1.3, v: 24 + z * 46, p: rand(0, TAU), a: rand(0, TAU) };
+}
+function stepFlakes(dt) {
+  wind = calm ? 0 : Math.sin(time * .13) * 14 * (1 + level * 1.6);
+  const fast = 1 + level * .45, g = gust / 2.2;
+  for (let i = 0; i < flakes.length; i++) {
+    const f = flakes[i];
+    f.x += (wind * (.4 + f.z) + Math.sin(time * .9 + f.p) * 9) * dt;
+    f.y += f.v * fast * dt;
+    if (g > 0) { // 搖雪花球
+      f.x += Math.sin(time * 5 + f.p + f.y * .012) * 420 * g * dt;
+      f.y += Math.cos(time * 4 + f.p * 2) * 380 * g * dt;
+    }
+    f.a += dt * .8;
+    const inside = f.x > card.l && f.x < card.r && f.y < card.b;
+    if (inside && f.y > surface(f.x)) {
+      if (f.y < card.t + 30) addSnow(f.x, 3, 7);
+      flakes[i] = newFlake();
+    } else if (f.y > H + 5 || f.x < -80 || f.x > W + 80) flakes[i] = newFlake();
+  }
+}
+function puff(x, y, n, power) {
+  for (let i = 0; i < n && bits.length < 400; i++) {
+    const a = rand(Math.PI, TAU);
+    bits.push({ x: x + rand(-4, 4), y, vx: Math.cos(a) * rand(.2, 1) * power,
+      vy: Math.sin(a) * rand(.3, 1) * power, s: rand(.8, 2.4), life: rand(.4, .9) });
+  }
+}
+function stepBits(dt) {
+  for (const p of bits) { p.vy += 700 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+  bits = bits.filter(p => p.life > 0);
+}
+
+/* ---------- 雪人造型：每次疊上新的頭就抽一次 ---------- */
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const COLORS = ['#c9483f', '#3f8568', '#4577b5', '#d39a2e', '#8f62a6'];
+const now0 = new Date(), xmas = now0.getMonth() === 11 && [24, 25].includes(now0.getDate());
+const newYear = now0.getMonth() === 0 && now0.getDate() === 1;
+let lastHat = '';
+function rollLook() {
+  const L = {
+    eyes: pick(['dot', 'dot', 'big', 'happy', 'coal', 'shades']),
+    nose: pick(['carrot', 'carrot', 'carrot', 'short', 'button']),
+    mouth: pick(['smile', 'smile', 'coal', 'cat', 'grin', 'flat', 'tongue']),
+    hat: pick(['top', 'beanie', 'santa', 'muffs', 'sprout', 'bucket', 'bow', ''].filter(h => h !== lastHat)),
+    scarf: Math.random() < .6, blush: Math.random() < .45, buttons: Math.random() < .6,
+    color: pick(COLORS), color2: pick(COLORS), side: pick([-1, 1]), rare: '',
+  };
+  if (xmas && Math.random() < .5) L.hat = 'santa';
+  if (Math.random() < CFG.rare) {
+    L.rare = pick(['gold', 'flip']);
+    if (L.rare === 'gold') { L.hat = 'crown'; L.color = '#c9483f'; }
+  }
+  lastHat = L.hat;
+  return L;
+}
+
+/* ---------- 雪球 ---------- */
+function newBall(x, y, r) {
+  const b = { x, y, r, vx: 0, vy: 0, rot: rand(0, TAU), par: null, kid: null, ox: 0, oy: 0,
+    lean: 0, leanV: 0, pvx: 0, look: null, say: null, face: 0, arms: 0, dir: 1, blink: rand(1, 5), ground: false,
+    shape: Array.from({ length: 9 }, () => rand(.965, 1.085)) };
+  balls.push(b);
+  return b;
+}
+const rootOf = b => { while (b.par) b = b.par; return b; };
+const topOf = b => { while (b.kid) b = b.kid; return b; };
+const snowmen = () => balls.filter(b => !b.par && b.kid);
+const sizeOf = b => { let n = 0; for (b = rootOf(b); b; b = b.kid) n++; return n; };
+const seat = (p, r, lean) => { // 疊在 p 上面時的圓心位置
+  const d = (p.r + r) * .82;
+  return { x: p.x + Math.sin(lean) * d, y: p.y - Math.cos(lean) * d };
+};
+function detach(b) {
+  if (!b.par) return;
+  const base = rootOf(b);
+  b.vx = base.vx; b.vy = base.vy; b.pvx = b.vx; b.lean = base.lean; b.leanV = 0;
+  b.par.kid = null; b.par = null; b.ox = b.oy = 0;
+}
+function attach(b, t) {
+  const base = rootOf(t), s = seat(t, b.r, base.lean), before = snowmen().length;
+  if (!b.kid) { b.look = rollLook(); b.face = 0; }
+  b.loose = t.loose = false;
+  b.ox = b.x - s.x; b.oy = b.y - s.y;
+  base.leanV += clamp(b.ox * .06 + b.vx * .003, -2, 2);
+  t.kid = b; b.par = t; b.vx = b.vy = 0;
+  puff(b.x, b.y + b.r * .8, 10, 90);
+  const rare = topOf(b).look && topOf(b).look.rare;
+  if (rare && !b.kid) say(b, rare === 'gold' ? '恭喜，是黃金雪人！' : '我的臉是不是裝反了？');
+  if (snowmen().length >= 3 && before < 3) dance = 9; // 彩蛋：湊滿三隻就跳舞
+}
+function spotFor(b) { // 手上的雪球放開後會黏到誰
+  let best = null, bestD = Infinity;
+  for (const o of balls) {
+    if (o.par || o === b) continue;
+    const t = topOf(o), d = Math.hypot(b.x - t.x, b.y - t.y);
+    if (sizeOf(o) + sizeOf(b) > CFG.maxStack || b.y > t.y - t.r * .3) continue;
+    if (d < (b.r + t.r) * 1.15 && d < bestD) { best = t; bestD = d; }
+  }
+  return best;
+}
+function smash(b) {
+  if (b.r >= 9) { shatter(b); return; }
+  balls.splice(balls.indexOf(b), 1); // 還沒成形的小雪球直接散回雪裡
+  puff(b.x, b.y, 12, 80);
+  if (inCard(b.x)) addSnow(b.x, b.r * b.r * 2, b.r * 2.4);
+}
+
+function collideCard(b, dt) { // 圓 vs 圓角矩形
+  const R = card.rad;
+  const cx = clamp(b.x, card.l + R, card.r - R), cy = clamp(b.y, card.t + R, card.b - R);
+  const dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy);
+  if (d < 1) { b.y = card.t - b.r; b.vy = 0; b.ground = true; return; }
+  const onTop = b.y < card.t + R;
+  const h = onTop ? snow[colAt(b.x)] : 0, min = R + b.r + h - Math.min(h * .5, b.r * .3, 5) - 1;
+  if (d >= min) return;
+  const nx = dx / d, ny = dy / d, vn = b.vx * nx + b.vy * ny;
+  b.x = cx + nx * min; b.y = cy + ny * min;
+  if (vn < 0) {
+    const hard = vn < -160;
+    if (hard) puff(b.x - nx * b.r, b.y - ny * b.r, 6 + b.r * .3, Math.min(170, -vn * .3));
+    const e = hard ? 1.22 : 1;
+    b.vx -= e * vn * nx; b.vy -= e * vn * ny;
+    if (b.safe) b.safe = false;
+    else if (vn < -720) { damage(b, (-vn - 720) / 600); tip(b, Math.sign(b.vx) || pick([-1, 1]), 1.5); fog(b.x, b.y + b.r, 3, b.r); } // 摔太重
+  }
+  if (ny < -.6) {
+    b.ground = true;
+    b.vx *= Math.exp(-dt * (b.kid ? 7 : 1.8));
+    if (Math.abs(b.vx) < 7 && ny < -.95) b.vx = 0;
+  }
+}
+function collideBalls(a, dtBall) {
+  for (const o of balls) {
+    if (o === a || a.par || rootOf(o) === a || rootOf(o) === held) continue;
+    const dx = a.x - o.x, dy = a.y - o.y, d = Math.hypot(dx, dy) || .01;
+    const min = (a.r + o.r) * .88;
+    if (d >= min) continue;
+    const nx = dx / d, ny = dy / d;
+    if (!o.kid && ny < -.6 && a.vy >= 0 && !a.ground && !a.doomed && !o.doomed && !(a.free > 0) && !(o.free > 0) && sizeOf(a) + sizeOf(o) <= CFG.maxStack) {
+      attach(a, o); return;
+    }
+    const base = rootOf(o), push = min - d;
+    if (a.doomed && plow && a.x < base.x && a.ground) { tip(base, Math.random() < .5 ? -1 : 1, 1.1); damage(base, dtBall * 1.1); damage(a, dtBall * .5); } // 被前面的擠垮
+    const share = o === base ? (o.r * o.r) / (a.r * a.r + o.r * o.r) : 1;
+    const side = Math.abs(nx) < .15 ? .15 * (Math.sign(nx) || 1) : nx; // 不要剛好卡在正上方
+    a.x += side * push * share; a.y += Math.min(0, ny * push * share);
+    base.x -= side * push * (1 - share);
+    const rel = (a.vx - base.vx) * nx + (a.vy - base.vy) * ny;
+    if (rel < 0) {
+      if (rel < -330) { // 保齡球
+        const hit = (-rel - 330) / 900;
+        damage(a, hit * .7); damage(base, hit);
+        tip(base, Math.sign(a.vx - base.vx) || 1, 1.6); tip(a, -Math.sign(a.vx) || 1, 1.2);
+        puff((a.x + o.x) / 2, (a.y + o.y) / 2, 10, 150);
+      }
+      a.vx -= rel * side * share * 1.1; a.vy -= rel * ny * share;
+      base.vx += rel * side * (1 - share) * 1.1;
+    }
+  }
+}
+function stepHeld(b, dt) {
+  let tx = pointer.x + grab.dx, ty = pointer.y + grab.dy;
+  const tip1 = topOf(b), tall = b.y - tip1.y + tip1.r; // 圓心到最頂端的高度
+  if (b.y > card.b + tall - 3) { // 在卡片下面：可以左右自由繞，只是不能往上穿
+    if ((tx > card.l - b.r && tx < card.r + b.r) || (b.x > card.l - b.r && b.x < card.r + b.r)) ty = Math.max(ty, card.b + tall);
+  } else if (b.y > card.t + 4) { // 在卡片側邊時不要穿過去
+    if (ty > card.b) ty = Math.max(ty, card.b + tall + 2);
+    if (b.x <= card.l) tx = Math.min(tx, card.l - b.r + 2);
+    else if (b.x >= card.r) tx = Math.max(tx, card.r + b.r - 2);
+  } else if (tx > card.l && tx < card.r) { // 靠近雪面就吸住，方便滾
+    const top = card.t - snow[colAt(b.x)], lift = top - b.r - ty;
+    if (lift > (grab.fresh ? 45 : 12)) grab.fresh = false;
+    else ty = top;
+  }
+  const k = 1 - Math.exp(-dt * 26), x = b.x, y = b.y;
+  b.x += (tx - b.x) * k; b.y += (ty - b.y) * k;
+  b.vx = b.vy = 0; b.ground = false;
+  collideCard(b, dt);
+  const dx = b.x - x;
+  b.vx = dx / dt; b.vy = (b.y - y) / dt;
+  if (b.ground) {
+    if (!b.kid) b.rot += dx / b.r;
+    rollThrough(b, dx);
+    if (Math.abs(dx) > 2.5 && Math.random() < .25) puff(b.x - Math.sign(dx) * b.r * .5, b.y + b.r * .9, 1, 60);
+  }
+}
+function stepBalls(dt) {
+  for (const b of [...balls]) {
+    if (b.par || !balls.includes(b)) continue;
+    if (b.crack >= 1 && b !== held) { shatter(b); continue; }
+    if (b.crack > 0 && !b.doomed) b.crack = Math.max(0, b.crack - dt * .08); // 慢慢凍回去
+    if (b.free > 0) b.free -= dt;
+    if (b === held) stepHeld(b, dt);
+    else {
+      b.vy += CFG.gravity * dt;
+      const x = b.x;
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      b.ground = false;
+      collideCard(b, dt);
+      collideBalls(b, dt);
+      if (b.par) continue;
+      const dx = b.x - x;
+      if (b.ground) { if (!b.kid) b.rot += dx / b.r; rollThrough(b, dx); }
+      else if (!b.kid) b.rot += b.vx * dt / b.r * .4;
+    }
+    // 整個雪人隨著移動搖晃
+    const acc = clamp((b.vx - b.pvx) / dt, -5000, 5000);
+    b.pvx = b.vx;
+    if (dance > 0 && b.kid && b !== held && !calm) {
+      b.leanV += Math.sin(time * 7) * 26 * dt;
+      if (b.ground && Math.sin(time * 7) * Math.sin((time - dt) * 7) < 0) b.vy = -150;
+    }
+    if (b.tip && b.kid) { // 重心跑掉，越倒越快
+      b.leanV += (24 * b.lean + Math.sign(b.leanV) * 1.4) * dt;
+      b.lean += b.leanV * dt;
+      if (Math.abs(b.lean) > .72) topple(b);
+    } else {
+      b.tip = false;
+      b.leanV += (-150 * b.lean - 9 * b.leanV - acc * .008) * dt;
+      b.lean = clamp(b.lean + b.leanV * dt, -.4, .4);
+    }
+    let bend = 1;
+    for (let p = b; p.kid; p = p.kid) {
+      const k = p.kid, s = seat(p, k.r, b.lean * bend), ease = Math.exp(-dt * 16);
+      k.ox *= ease; k.oy *= ease;
+      k.x = s.x + k.ox; k.y = s.y + k.oy; bend += .35;
+    }
+  }
+  for (const b of balls) { // 五官與手
+    const n = sizeOf(b), ease = 1 - Math.exp(-dt * 9);
+    if (n > 1 && !b.kid && !b.look) b.look = rollLook();
+    if (b.say && (b.say.t -= dt) < 0) b.say = null;
+    const wantArms = n > 1 && b.kid && !b.kid.kid;
+    b.face += (((n > 1 && !b.kid) || b.loose ? 1 : 0) - b.face) * ease;
+    b.arms += ((wantArms ? 1 : 0) - b.arms) * ease;
+    if (pointer.seen && Math.abs(pointer.x - b.x) > b.r) b.want = Math.sign(pointer.x - b.x);
+    b.dir += ((b.want || 1) - b.dir) * ease;
+    b.blink -= dt; if (b.blink < 0) b.blink = rand(2, 6);
+  }
+  const gone = balls.filter(b => !b.par && b !== held && b.y - b.r > H + 160);
+  if (gone.length) balls = balls.filter(b => !gone.includes(rootOf(b)));
+}
+
+/* ---------- 彩蛋 ---------- */
+let dance = 0, idle = 0, gust = 0, catMode = false, sleigh = null, star = null, nextStar = rand(20, 50);
+let floats = [], sparks = [], shells = [];
+const say = (b, text, t = 2.4 + text.length * .09) => { topOf(b).say = { text, t, t0: t }; };
+function poke(b) { // 點雪人：跳一下並講話
+  const base = rootOf(b);
+  if (base.ground) base.vy = -260;
+  base.leanV += rand(-2, 2);
+  say(b, catMode ? pick(['喵', '喵喵？', '呼嚕呼嚕']) : pick(learned.length && Math.random() < .6 ? learned : CFG.lines));
+}
+function shake() { // 點標題的雪花：像搖雪花球
+  gust = 2.2;
+  for (const b of balls) if (!b.par) { b.leanV += rand(2, 4) * pick([-1, 1]); if (b.ground) b.vy = -200; }
+}
+function callSanta() {
+  if (!sleigh) sleigh = { x: -60, y: clamp(card.t * .3, 50, 170) };
+  for (const b of balls) if (b.look && !b.look.rare) b.look.hat = 'santa';
+}
+function fireworks() {
+  const n = calm ? 2 : 8;
+  for (let i = 0; i < n; i++) shells.push({ t: i * .55 + rand(0, .2), x: rand(.12, .88) * W, y: rand(.1, .5) * card.t });
+}
+/* 輸入框：雪人會說出來並記住；有些話還有別的效果 */
+let learned = [], lastSaid = '';
+const COMMANDS = [
+  [/聖誕|耶誕|christmas|xmas|santa/i, callSanta],
+  [/新年|跨年|new year/i, fireworks],
+  [/貓|喵|meow|\bcats?\b/i, () => { catMode = !catMode; }],
+  [/雪崩|avalanche/i, () => { slideOff(1); slideOff(-1); }],
+  [/鏟雪|plow/i, () => callPlow()],
+  [/暴風雪|blizzard/i, () => setLevel(2)], [/(^|[^風])大雪/, () => setLevel(1)], [/小雪/, () => setLevel(0)],
+];
+function dropSnowman(k = rand(.2, .8), radii = [rand(25, 31), rand(19, 24)], look = rollLook()) { // 從天上掉一隻下來
+  let y = -40, below = null, base = null;
+  for (const q of radii) {
+    const b = newBall(card.l + k * (card.r - card.l), y, q);
+    if (below) { below.kid = b; b.par = below; } else { base = b; b.safe = true; }
+    y -= q * 1.7; below = b;
+  }
+  below.look = look; below.face = 1;
+  return base;
+}
+function speak(text) {
+  text = text.replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!text) return;
+  lastSaid = text;
+  learned = [...learned.filter(q => q !== text), text].slice(-20);
+  store.set('lines', JSON.stringify(learned));
+  const man = pick(snowmen().filter(b => b.x > card.l && b.x < card.r)) || dropSnowman();
+  for (const [re, fn] of COMMANDS) if (re.test(text)) fn();
+  if (!plow) say(man, text);
+}
+/* 賀卡連結：名字、那句話、每隻雪人的長相都寫在網址 # 後面，不經過任何伺服器 */
+const PARTS = {
+  eyes: ['dot', 'big', 'happy', 'coal', 'shades'], nose: ['carrot', 'short', 'button'],
+  mouth: ['smile', 'coal', 'cat', 'grin', 'flat', 'tongue'],
+  hat: ['', 'top', 'beanie', 'santa', 'muffs', 'sprout', 'bucket', 'bow', 'crown'],
+  color: COLORS, color2: COLORS, side: [-1, 1], rare: ['', 'gold', 'flip'],
+  scarf: [false, true], blush: [false, true], buttons: [false, true],
+};
+function cardLink() {
+  const q = new URLSearchParams(), text = $('wish').value.replace(/\s+/g, ' ').trim() || lastSaid;
+  if (nameEl.textContent) q.set('to', nameEl.textContent);
+  if (text) q.set('say', text);
+  const men = snowmen().slice(0, 12).map(o => {
+    const L = topOf(o).look, radii = [];
+    for (let b = o; b; b = b.kid) radii.push(Math.round(b.r));
+    return [Math.round((o.x - card.l) / (card.r - card.l) * 100), radii.join('-'),
+      Object.entries(PARTS).map(([k, list]) => Math.max(0, list.indexOf(L[k]))).join('')].join('.');
+  });
+  if (men.length) q.set('men', men.join('_'));
+  if (catMode) q.set('cat', '1');
+  return location.href.split(/[?#]/)[0] + '#' + q;
+}
+function openCard() { // 網址是外來資料，每個值都限制在合法範圍
+  const q = new URLSearchParams(location.hash.slice(1)), text = (q.get('say') || '').slice(0, 80);
+  if (q.has('to')) nameEl.textContent = q.get('to').slice(0, 24);
+  catMode = q.has('cat');
+  const men = (q.get('men') || '').split('_').filter(Boolean).slice(0, 12);
+  let first = null;
+  men.forEach((m, i) => setTimeout(() => {
+    const [x, radii = '', code = ''] = m.split('.'), look = rollLook();
+    Object.entries(PARTS).forEach(([k, list], n) => { look[k] = list[+code[n]] ?? list[0]; });
+    const rs = radii.split('-').slice(0, CFG.maxStack).map(v => clamp(+v || 22, 9, 160));
+    while (rs.length < 2) rs.push(20);
+    const o = dropSnowman(clamp((+x || 0) / 100, .06, .94), rs, look);
+    first = first || o;
+  }, 500 + i * 260));
+  if (text) {
+    lastSaid = text; learned = [text];
+    setTimeout(() => say(first && balls.includes(first) && first.kid ? first : dropSnowman(.5), text, 14), 1500 + men.length * 260);
+  }
+}
+function stepEggs(dt) {
+  dance = Math.max(0, dance - dt); gust = Math.max(0, gust - dt); idle += dt;
+  const asleep = idle > CFG.sleepAfter;
+  for (const o of snowmen()) {
+    const t = topOf(o);
+    if (asleep && Math.random() < dt * .8) floats.push({ x: t.x + t.r * .7, y: t.y - t.r * .8, text: 'z', life: 2 });
+    if (dance > 0 && Math.random() < dt * 1.6)
+      floats.push({ x: t.x + rand(-1, 1) * t.r, y: t.y - t.r * 1.5, text: pick(['♪', '♫']), life: 1.6 });
+  }
+  for (const f of floats) { f.y -= 24 * dt; f.x += Math.sin(time * 3 + f.y * .05) * 10 * dt; f.life -= dt; }
+  floats = floats.filter(f => f.life > 0);
+
+  if (sleigh) {
+    sleigh.x += 130 * dt;
+    if (Math.random() < dt * 25) sparks.push({ x: sleigh.x - 38, y: sleighY() + 6, vx: rand(-20, 5), vy: rand(-5, 15), life: 1, c: '#f3dc9a' });
+    if (sleigh.x > W + 190) sleigh = null;
+  }
+  nextStar -= dt;
+  if (nextStar < 0 && !calm) { star = { x: rand(.1, .6) * W, y: rand(.05, .3) * card.t, t: 0 }; nextStar = rand(40, 90); }
+  if (star && (star.t += dt) > .9) star = null;
+
+  for (const q of shells) if ((q.t -= dt) <= 0) {
+    const c = pick(['#e8a33d', '#dd6443', '#a9cbdc', '#7fbf9b', '#d58fb0']);
+    for (let i = 0; i < 46; i++) {
+      const a = i / 46 * TAU, v = rand(70, 130);
+      sparks.push({ x: q.x, y: q.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.8, 1.4), c });
+    }
+  }
+  shells = shells.filter(q => q.t > 0);
+  for (const p of sparks) { p.vx *= 1 - dt * 1.2; p.vy += 45 * dt - p.vy * dt * 1.2; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+  sparks = sparks.filter(p => p.life > 0);
+}
+const sleighY = () => sleigh.y + Math.sin(sleigh.x * .012) * 14;
+function line(...pts) { // [[x,y],...] 折線
+  ctx.beginPath(); for (const [x, y] of pts) ctx.lineTo(x, y); ctx.stroke();
+}
+function dot(x, y, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); }
+function drawSleigh() {
+  ctx.save(); ctx.translate(sleigh.x, sleighY()); ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#8b8175'; ctx.lineWidth = 1; line([18, 0], [50, -5], [128, -7]);
+  for (const [i, x] of [58, 90, 122].entries()) {
+    const g = Math.sin(time * 11 + i * 1.7) * 5, y = -4;
+    ctx.strokeStyle = '#a8825c'; ctx.lineWidth = 2;
+    line([x - 7, y + 2], [x - 9 - g, y + 12]); line([x - 5, y + 2], [x - 4 + g, y + 12]);
+    line([x + 6, y + 2], [x + 5 - g, y + 12]); line([x + 8, y + 2], [x + 11 + g, y + 12]);
+    ctx.lineWidth = 4; line([x + 7, y - 1], [x + 12, y - 9]);
+    ctx.fillStyle = '#a8825c';
+    ctx.beginPath(); ctx.ellipse(x, y, 10, 5, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x + 14, y - 10, 5, 3, .3, 0, TAU); ctx.fill();
+    ctx.lineWidth = 1.2; line([x + 11, y - 12], [x + 8, y - 20], [x + 11, y - 23]); line([x + 9, y - 17], [x + 5, y - 19]);
+    if (i === 2) dot(x + 19, y - 9, 2.2, '#ff5a45');
+  }
+  dot(-18, -11, 10, '#7a5a3c');                                   // 禮物袋
+  dot(2, -9, 8, '#c9483f'); dot(4, -19, 5, '#f0cdb0'); dot(5, -15, 4, '#ecebe8'); // 聖誕老人
+  ctx.fillStyle = '#c9483f'; ctx.beginPath(); ctx.moveTo(-1, -21); ctx.lineTo(9, -22); ctx.lineTo(-4, -31); ctx.fill();
+  dot(-4, -31, 2, '#ecebe8');
+  ctx.fillStyle = '#b23c34'; ctx.beginPath();
+  ctx.moveTo(-32, -14); ctx.quadraticCurveTo(-28, -4, -12, -4); ctx.lineTo(8, -4); ctx.quadraticCurveTo(16, -5, 17, -13);
+  ctx.quadraticCurveTo(24, 6, 8, 8); ctx.lineTo(-20, 8); ctx.quadraticCurveTo(-32, 6, -32, -14); ctx.fill();
+  ctx.strokeStyle = '#d9b45a'; ctx.lineWidth = 2; line([-30, 14], [18, 14], [25, 9]); line([-18, 8], [-18, 14]); line([8, 8], [8, 14]);
+  ctx.restore();
+}
+function drawSky() { // 在雪人後面
+  if (star) {
+    const k = star.t / .9, x = star.x + k * 260, y = star.y + k * 90, g = ctx.createLinearGradient(x - 90, y - 31, x, y);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, `rgba(255,255,255,${Math.sin(k * Math.PI)})`);
+    ctx.strokeStyle = g; ctx.lineWidth = 2; ctx.lineCap = 'round'; line([x - 90, y - 31], [x, y]);
+  }
+  for (const p of sparks) { ctx.globalAlpha = clamp(p.life, 0, 1); dot(p.x, p.y, 1.6, p.c); }
+  ctx.globalAlpha = 1;
+  if (sleigh) drawSleigh();
+}
+function drawTalk() { // 在最上層
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const f of floats) {
+    ctx.globalAlpha = clamp(f.life, 0, 1); ctx.fillStyle = '#a9cbdc';
+    ctx.font = `${f.text === 'z' ? 20 - f.life * 4 : 18}px system-ui, sans-serif`; ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.font = '14px system-ui, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+  for (const b of balls) {
+    if (!b.say || b.kid || !b.par) continue;
+    const rows = ['']; // 依寬度折行，英文盡量不切斷單字
+    for (const word of b.say.text.match(/[\x21-\x7e]{1,18} ?|[^\x21-\x7e][，。！？、；：）」』…～]*/g) || []) {
+      if (rows[rows.length - 1] && ctx.measureText(rows[rows.length - 1] + word).width > Math.min(230, W - 60)) rows.push('');
+      rows[rows.length - 1] += word;
+    }
+    const w = Math.max(...rows.map(q => ctx.measureText(q).width)) + 22, h = rows.length * 19 + 11;
+    const x = clamp(b.x, w / 2 + 8, W - w / 2 - 8), y = Math.max(h / 2 + 8, b.y - b.r * 2 - 7 - h / 2);
+    ctx.globalAlpha = clamp(Math.min(b.say.t * 4, (b.say.t0 - b.say.t) * 8), 0, 1);
+    ctx.fillStyle = '#ecebe8';
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 10); ctx.fill();
+    const tx = clamp(b.x, x - w / 2 + 14, x + w / 2 - 14);
+    ctx.beginPath(); ctx.moveTo(tx - 6, y + h / 2 - 1); ctx.lineTo(tx + 6, y + h / 2 - 1); ctx.lineTo(tx, y + h / 2 + 6); ctx.fill();
+    ctx.fillStyle = '#23211f'; rows.forEach((q, i) => ctx.fillText(q.trim(), x, y + 1 + (i - (rows.length - 1) / 2) * 19));
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ---------- 碎裂：雪塊、掉落的配件、裂縫、雪崩、雪霧 ---------- */
+let chunks = [], slabs = [], mist = [], nextSlide = rand(6, 12);
+const MAX_CHUNKS = 340;
+function chunk(x, y, r, vx, vy, m, wait = 0) { // m = 落定後還給雪地的面積
+  if (chunks.length >= MAX_CHUNKS) return;
+  const n = 5 + Math.floor(rand(0, 3));
+  chunks.push({ kind: 'ice', x, y, r, vx, vy, m, wait, t: 0, life: 9, rot: rand(0, TAU), vr: rand(-7, 7),
+    shape: Array.from({ length: n }, (_, i) => [(i + rand(-.28, .28)) / n * TAU, rand(.72, 1.12)]) });
+}
+function prop(kind, x, y, r, vx, vy, extra) {
+  chunks.push({ kind, x, y, r, vx, vy, m: 0, wait: 0, t: 0, life: 8, rot: 0, vr: rand(-9, 9), ...extra });
+}
+function fog(x, y, n, size, vx = 0) {
+  for (let i = 0; i < n && mist.length < 90; i++) mist.push({ x: x + rand(-size, size) * .6, y: y + rand(-size, size) * .3,
+    vx: vx * rand(.4, 1.1) + rand(-18, 18), vy: rand(-26, 2), r: size * rand(.5, 1), life: 1, d: rand(.9, 1.9) });
+}
+function popHat(b) {
+  const L = b.look;
+  if (!L || L.off || b.face < .3) return;
+  L.off = true;
+  if (L.hat && !catMode) prop('hat', b.x, b.y - b.r * .3, b.r, b.vx * .6 + rand(-90, 90), b.vy - rand(180, 330), { L, rot: b.lean, vr: rand(-5, 5) });
+}
+function dropArms(b) {
+  if (b.arms < .3) return;
+  for (const k of [-1, 1]) prop('stick', b.x + k * b.r, b.y, b.r, b.vx + k * rand(40, 140), -rand(120, 260), { rot: k });
+  b.arms = 0;
+}
+function loosen(b, lean) { // 頭掉下來：暈頭轉向、帽子飛掉
+  popHat(b);
+  b.loose = true; b.rot0 = b.rot - lean;
+}
+function tip(b, dir, kick) { // 開始失去平衡
+  if (!b.kid || b.tip) return;
+  b.tip = true; b.leanV += dir * kick;
+}
+function topple(b) { // 從最下面的接縫斷開，上半截繼續倒
+  const k = b.kid, lean = b.lean, lv = b.leanV, h = Math.hypot(k.x - b.x, k.y - b.y);
+  dropArms(b);
+  detach(k);
+  k.vx = b.vx + Math.cos(lean) * lv * h * .9; k.vy = b.vy + Math.abs(Math.sin(lean) * lv) * h * .5;
+  k.free = b.free = .9; k.doomed = b.doomed;
+  if (k.kid) { k.tip = true; k.leanV = lv * .7; } else loosen(k, lean);
+  b.tip = false; b.lean = b.leanV = 0;
+  puff((b.x + k.x) / 2, (b.y + k.y) / 2, 14, 130);
+  for (let i = 0; i < 4; i++) chunk(b.x + rand(-.5, .5) * b.r, b.y - b.r * .8, b.r * rand(.1, .2), b.vx + rand(-90, 90), -rand(40, 160), 12);
+}
+function damage(b, amount) {
+  if (!b.cracks) b.cracks = Array.from({ length: 6 }, (_, i) => { // 從邊緣往內的鋸齒裂痕
+    let a = (i + rand(-.3, .3)) / 6 * TAU, q = 1.05; const pts = [];
+    while (q > .12) { pts.push([Math.cos(a) * q, Math.sin(a) * q]); q -= rand(.12, .24); a += rand(-.42, .42); }
+    return pts;
+  });
+  b.crack = (b.crack || 0) + amount;
+}
+function shatter(b) {
+  const kid = b.kid;
+  if (kid) { const lean = b.lean; detach(kid); kid.free = .6; kid.doomed = b.doomed; if (!kid.kid) loosen(kid, lean); else tip(kid, pick([-1, 1]), 1); }
+  dropArms(b);
+  if (b.look && b.face > .3) {
+    popHat(b);
+    if (!catMode && b.look.nose !== 'button') prop('carrot', b.x, b.y, b.r, b.vx + rand(-120, 120), -rand(150, 300));
+  }
+  detach(b);
+  balls.splice(balls.indexOf(b), 1);
+  const n = Math.round(clamp(6 + b.r / 4, 7, 30));
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, TAU), q = Math.sqrt(Math.random()) * .8, v = rand(40, 150) + b.r * .6;
+    chunk(b.x + Math.cos(a) * q * b.r, b.y + Math.sin(a) * q * b.r, Math.max(2.5, b.r * rand(.16, .4)),
+      b.vx * .7 + Math.cos(a) * v, b.vy * .3 + Math.sin(a) * v - 50, b.r * b.r * 2 / n);
+  }
+  puff(b.x, b.y, 12 + b.r * .6, 90 + b.r * 2);
+  fog(b.x, b.y + b.r * .4, 4 + b.r / 14, b.r * .8, b.vx * .3);
+}
+const inCard = x => x > card.l && x < card.r;
+function crackLine(x0, y0, x1, y1) { // 雪面上的鋸齒裂縫
+  const n = Math.max(4, Math.round(Math.hypot(x1 - x0, y1 - y0) / 11)), pts = [];
+  for (let i = 0; i <= n; i++) pts.push([x0 + (x1 - x0) * i / n + rand(-3, 3), y0 + (y1 - y0) * i / n + rand(-5, 5) * Math.min(1, i, n - i)]);
+  return pts;
+}
+function slideOff(dir) { // 雪崩：表層沿著坡面裂開，整片滑下去
+  const half = (card.r - card.l) / 2, mid = card.l + half;
+  const x0 = mid + dir * half * rand(.02, .3), x1 = mid + dir * (half - 8), h = snow[colAt(x0)];
+  if (h < 34) return;
+  const th = clamp(h * rand(.26, .42), 14, 70), lines = [crackLine(x0, surface(x0), x0 + dir * 9, surface(x0) + th)];
+  const base = [];
+  for (let k = 0; k <= 26; k++) { const x = x0 + dir * 9 + (x1 - x0) * k / 26 * .96; base.push([x, Math.min(surface(x) + th * (1 - k / 40) + rand(-3.5, 3.5), card.t - 2)]); }
+  lines.push(base);
+  slabs.push({ mode: 'slide', x0, x1, dir, th, t: .7, t0: .7, lines });
+}
+function breakAhead(x0, x1) { // 鏟子前方的雪牆：斜斜裂開再垮下來
+  const lines = [crackLine(x0, card.t - 10, x1, surface(x1))];
+  for (let k = 0; k < 3; k++) { const x = rand(x0 + 8, x1 - 8), y = surface(x); lines.push(crackLine(x, y, x + rand(-24, 14), y + (card.t - y) * rand(.4, .75))); }
+  slabs.push({ mode: 'wall', x0, x1, dir: 1, t: .3, t0: .3, lines });
+}
+function releaseSlab(q) {
+  const a = colAt(Math.min(q.x0, q.x1)), z = colAt(Math.max(q.x0, q.x1));
+  const size = q.mode === 'slide' ? clamp(q.th * .4, 9, 17) : 19, step = Math.max(2, Math.round(size / COL));
+  for (let j = a; j <= z; j++) {
+    const k = (j - a) / Math.max(1, z - a), h = snow[j]; // k: 0→1 由左到右
+    const keep = q.mode === 'slide' ? Math.max(Math.min(h, 5), h - q.th) : Math.min(h, 12 + (h - 12) * k * k);
+    const x = card.l + j * COL, top = baseY(x) - h;
+    if ((j - a) % step === 0) for (let y = top + size * .4; y < baseY(x) - keep; y += size) {
+      const far = Math.abs(x - q.x0), slide = q.mode === 'slide';
+      chunk(x + rand(-3, 3), y + rand(-3, 3), size * (slide ? rand(.3, .95) : rand(.42, .68)), slide ? q.dir * rand(50, 190) : rand(-70, 110),
+        slide ? rand(-50, 10) : rand(-90, 30), size * size * .35, slide ? far * .0016 : rand(0, .22) + (y - top) * .0008);
+    }
+    snow[j] = keep;
+  }
+  const n = q.mode === 'slide' ? 26 : 6;
+  for (let i = 0; i < n; i++) { const x = q.x0 + (q.x1 - q.x0) * Math.random(); fog(x, surface(x) - 6, 1, rand(18, 42), q.dir * (q.mode === 'slide' ? 110 : 30)); }
+}
+function stepDebris(dt) {
+  for (const q of slabs) if ((q.t -= dt) <= 0) releaseSlab(q);
+  slabs = slabs.filter(q => q.t > 0);
+
+  nextSlide -= dt;
+  if (nextSlide < 0) { // 雪積太厚，偶爾自己雪崩
+    nextSlide = rand(9, 20);
+    if (!calm && !plow && Math.max(...snow) > 60) slideOff(pick([-1, 1]));
+  }
+
+  const p = plow && plow.landed && plow.x <= card.r ? plow : null, v = (card.r - card.l) / 4.2;
+  for (const c of [...chunks]) {
+    if (c.wait > 0) { c.wait -= dt; continue; }
+    c.t += dt; c.life -= dt;
+    c.vy += CFG.gravity * .8 * dt;
+    c.x += c.vx * dt; c.y += c.vy * dt; c.rot += c.vr * dt;
+    const half = c.r * (c.kind === 'ice' ? .7 : c.kind === 'hat' ? -.7 : .15); // 各種東西貼地的高度
+    if (p && c.x > p.x - 54 && c.x < p.x + BLADE + c.r * .5) {
+      const top = card.t - truckTop(c.x - p.x);
+      if (c.y + half > top) {
+        if (c.x < p.x + 42 && c.y + half < top + 16 && c.vy > 0) { // 掉在車上，跟著車走
+          c.y = top - half; c.vy *= -.25; c.vx += (v - c.vx) * .35; c.vr *= .8;
+        } else if (c.x > p.x + 34) { // 被鏟子翻起來
+          c.x = p.x + BLADE + c.r * .5; c.vx = v * rand(1, 2); c.vy = -rand(60, 280); c.vr = rand(-9, 9);
+        }
+      }
+    }
+    if (inCard(c.x) && c.y < card.t + 20) {
+      const pen = c.y + half - surface(c.x);
+      if (pen > 0) {
+        if (c.kind === 'ice' && pen > c.r + 30) { c.life = 0; continue; } // 被雪牆吞掉
+        c.y -= pen;
+        if (c.kind === 'ice' && c.vy > 330 && c.r > 9) { // 大塊落地再碎一次
+          for (let i = 0; i < 3; i++) chunk(c.x + rand(-.5, .5) * c.r, c.y, c.r * rand(.4, .62), c.vx + rand(-110, 110), -rand(40, 170), c.m / 3);
+          puff(c.x, c.y, 4, 90); c.m = 0; c.life = 0; continue;
+        }
+        c.vy = c.vy > 70 ? -c.vy * .28 : 0;
+        const slope = (surface(c.x + 9) - surface(c.x - 9)) / 18;
+        c.vx = (c.vx + slope * CFG.gravity * .6 * dt) * Math.exp(-dt * (c.kind === 'ice' ? 1.5 : 4));
+        c.vr = c.kind === 'ice' ? c.vx / c.r : c.vr * Math.exp(-dt * 9);
+        if (c.kind === 'hat') c.rot *= Math.exp(-dt * 5);
+        if (Math.abs(c.vx) > 90 && Math.random() < dt * 1.5) fog(c.x, c.y, 1, rand(10, 24), c.vx * .5);
+        if (c.kind === 'ice' && c.t > .7 && Math.abs(c.vx) < 26) { addSnow(c.x, c.m, Math.max(6, c.r * 1.4)); c.life = 0; }
+      }
+    }
+  }
+  chunks = chunks.filter(c => c.life > 0 && c.y < H + 90);
+  for (const f of mist) { f.x += f.vx * dt; f.y += f.vy * dt; f.vx *= 1 - dt; f.r += 16 * dt; f.life -= dt / f.d; }
+  mist = mist.filter(f => f.life > 0);
+}
+const mistTex = (() => {
+  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 64;
+  const q = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  q.addColorStop(0, 'rgba(236,235,232,.55)'); q.addColorStop(1, 'rgba(236,235,232,0)');
+  g.fillStyle = q; g.fillRect(0, 0, 64, 64); return c;
+})();
+function drawCracks() {
+  ctx.strokeStyle = '#8d8a84'; ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = 1.8;
+  for (const q of slabs) for (const pts of q.lines) line(...pts.slice(0, Math.max(2, Math.ceil(pts.length * clamp((1 - q.t / q.t0) * 1.5, 0, 1)))));
+}
+function drawDebris() {
+  for (const c of chunks) {
+    ctx.save(); ctx.translate(c.x, c.y); ctx.globalAlpha = clamp(c.life * 1.5, 0, 1);
+    if (c.kind === 'ice') { // 底色是陰影面，上面疊一片亮面
+      for (const [k, o, color] of [[1, 0, '#b9b6af'], [.84, -.13, '#f3f2ef']]) {
+        ctx.fillStyle = color; ctx.beginPath();
+        for (const [a, q] of c.shape) ctx.lineTo(Math.cos(a + c.rot) * q * c.r * k + o * c.r, Math.sin(a + c.rot) * q * c.r * k + o * c.r);
+        ctx.fill();
+      }
+    } else {
+      ctx.rotate(c.rot); ctx.scale(c.r, c.r); ctx.lineCap = 'round';
+      if (c.kind === 'hat') HATS[c.L.hat](c.L);
+      else if (c.kind === 'stick') { ctx.strokeStyle = '#57504a'; ctx.lineWidth = .085; line([-.33, 0], [.33, 0]); line([.05, 0], [.23, -.24]); line([.09, 0], [.29, .18]); }
+      else { ctx.fillStyle = '#dd6443'; ctx.beginPath(); ctx.moveTo(-.35, -.11); ctx.lineTo(.45, .02); ctx.lineTo(-.35, .12); ctx.quadraticCurveTo(-.45, 0, -.35, -.11); ctx.fill(); }
+    }
+    ctx.restore();
+  }
+  for (const f of mist) { ctx.globalAlpha = clamp(f.life, 0, 1) * .5; ctx.drawImage(mistTex, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2); }
+  ctx.globalAlpha = 1;
+}
+
+/* ---------- 鏟雪車：從天而降，一路把東西推下去 ---------- */
+let plow = null;
+const BLADE = 62, BLADE_H = 44; // 鏟子離車中心多遠、多高
+const truckTop = dx => dx < 8 ? 53 : dx < 42 ? 67 : BLADE_H;
+function callPlow() {
+  if (plow) return;
+  plow = { x: card.l + 52, y: -30, vy: 0, rot: 0, landed: false, wheel: 0 };
+  dance = 0;
+  $('plow').disabled = true;
+  for (const o of snowmen()) if (o !== held) say(o, pick(['快跑！', '救命啊', '等等，我還沒融化', '不要推我', '再見了各位']));
+}
+function stepPlow(dt) {
+  const p = plow;
+  if (!p) return;
+  if (p.x > card.r) { // 重心過了邊緣：以轉角為支點往前翻，再滑下去
+    for (const b of balls) if (b.doomed && !b.par && b !== held) damage(b, dt * 1.5); // 漏網之魚慢慢垮掉
+    if (!p.fall) {
+      if (p.s === undefined) { p.s = p.x - card.r; p.sv = (card.r - card.l) / 4.2; p.w = .5; }
+      p.w += (3 + p.s * .16) * dt; p.rot = Math.min(1.5, p.rot + p.w * dt);
+      p.sv += CFG.gravity * .5 * Math.sin(p.rot) * dt; p.s += p.sv * dt; p.wheel += p.sv * dt / 11;
+      p.x = card.r + .01 + p.s * Math.cos(p.rot); p.y = card.t + p.s * Math.sin(p.rot);
+      if (p.s > 54) { p.fall = true; p.vx = Math.max(60, p.sv * Math.cos(p.rot)); p.vy = p.sv * Math.sin(p.rot); }
+    } else {
+      p.vy += CFG.gravity * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.w * .6 * dt;
+    }
+    if (p.y > H + 160) { plow = null; $('plow').disabled = false; }
+    return;
+  }
+  if (!p.landed || p.y < card.t - 1) {
+    p.vy += CFG.gravity * dt; p.y += p.vy * dt;
+    if (p.y < card.t) { if (!p.landed) return; }
+    else {
+      p.y = card.t;
+      if (!p.landed) { // 落地的震動：車下的雪炸開，坡面雪崩
+        for (let i = -2; i <= 2; i++) puff(p.x + i * 24, card.t - 4, 14, 260);
+        fog(p.x, card.t - 10, 12, 40);
+        for (let j = 0; j <= colAt(p.x + BLADE); j += 4) for (let y = 8; y < snow[j]; y += 14)
+          chunk(card.l + j * COL, card.t - y, rand(5, 10), rand(-160, 260), -rand(120, 420), 0);
+        slideOff(1);
+        p.cut = p.x + BLADE;
+        for (const b of balls) if (b !== held && !b.par) { b.doomed = true; b.leanV += rand(-1.5, 1.5); }
+      }
+      p.vy = p.landed ? 0 : -p.vy * .22;
+      p.landed = true;
+    }
+  } else { p.y = card.t; p.vy = 0; }
+
+  const v = (card.r - card.l) / 4.2;
+  p.x += v * dt; p.wheel += v * dt / 11;
+  const edge = p.x + BLADE, front = colAt(edge);
+  let load = 0;
+  for (let i = 0; i < snow.length && card.l + i * COL < edge; i++) {
+    if (card.l + i * COL < p.x - 50) continue; // 車尾後面重新積雪
+    load += snow[i] * COL; snow[i] = 0;
+  }
+  if (load > 0 && edge < card.r - 6) {
+    if (snow[Math.min(front + 5, snow.length - 1)] < 55) addSnow(edge + 24, load * .8, 21); // 推成一堆
+    if (Math.random() < .5) puff(edge + 4, card.t - rand(10, BLADE_H), 2, 170);
+    if (Math.random() < dt * 26) chunk(edge + 8, card.t - rand(8, BLADE_H), rand(3, 8), v * rand(1.1, 2.1), -rand(90, 300), 14);
+  }
+  if (edge > p.cut - 55 && edge < card.r - 30) { // 前面是厚雪牆就一段一段敲裂
+    const x0 = Math.max(edge + 6, p.cut), x1 = Math.min(x0 + rand(60, 105), card.r - 12);
+    if (x1 - x0 > 24 && snow[colAt(x1)] > 28) breakAhead(x0, x1);
+    p.cut = x1;
+  }
+  if (edge > card.r - 90 && Math.random() < dt * 30) chunk(card.r + 2, card.t - rand(0, 30), rand(3, 9), rand(40, 190), -rand(0, 120), 0);
+
+  for (const b of balls) { // 拿在手上的不會被推走
+    if (b.par || b === held) continue;
+    if (b.x < p.x - 60) { if (b.doomed) damage(b, dt * 1.2); continue; }
+    const top = card.t - truckTop(b.x - p.x);
+    if (b.x < p.x + 42 && b.r < 60 && b.y < top - b.r * .2) { // 砸在車頂上
+      if (b.y + b.r > top) {
+        if (b.vy > 90) { damage(b, .35); puff(b.x, top, 8, 110); tip(b, pick([-1, 1]), 1.4); }
+        b.y = top - b.r; b.vy *= -.3; b.vx += (v * .8 - b.vx) * .3; b.rot -= dt * 2; damage(b, dt * .7);
+      }
+      continue;
+    }
+    if (b.y + b.r < card.t - 74) continue;
+    const gap = b.r <= BLADE_H ? b.r : Math.sqrt(BLADE_H * (2 * b.r - BLADE_H));
+    const need = edge + gap - b.x;
+    if (need <= 0) continue;
+    b.x += Math.min(need, 1200 * dt); b.vx = Math.max(b.vx, v * 1.1); b.doomed = true;
+    tip(b, Math.random() < .55 ? -1 : 1, 1.1);      // 底部被推，上半身跟不上
+    damage(b, dt / (.45 + b.r / 90));
+    if (Math.random() < dt * 9) chunk(edge + 3, card.t - rand(6, 40), b.r * rand(.08, .18), v * rand(.8, 1.8), -rand(60, 220), 10);
+  }
+}
+function drawPlow() {
+  const p = plow;
+  if (!p) return;
+  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  box(-50, -20, 98, 10, 3, '#5a554f');                       // 底盤
+  ctx.fillStyle = '#c98a24'; ctx.beginPath();                // 後斗
+  ctx.moveTo(-52, -52); ctx.lineTo(6, -52); ctx.lineTo(0, -19); ctx.lineTo(-46, -19); ctx.fill();
+  ctx.strokeStyle = '#a87018'; ctx.lineWidth = 2.5; line([-34, -47], [-32, -24]); line([-16, -47], [-16, -24]);
+  ctx.fillStyle = '#e8a733'; ctx.beginPath();                // 車頭
+  ctx.moveTo(9, -66); ctx.lineTo(32, -66); ctx.lineTo(38, -42); ctx.lineTo(48, -39); ctx.lineTo(48, -15); ctx.lineTo(9, -15); ctx.fill();
+  ctx.fillStyle = '#2f3a42'; ctx.beginPath(); ctx.moveTo(14, -61); ctx.lineTo(29, -61); ctx.lineTo(33.5, -42); ctx.lineTo(14, -42); ctx.fill();
+  dot(23, -48, 6.5, '#ecebe8'); dot(22, -50, 1, '#23211f'); dot(26, -50, 1, '#23211f'); // 司機也是雪人
+  ctx.fillStyle = '#dd6443'; ctx.beginPath(); ctx.moveTo(24, -48.5); ctx.lineTo(31, -47); ctx.lineTo(24, -46); ctx.fill();
+  dot(46, -30, 3, '#fff3c4');
+  const glow = (Math.sin(time * 8) + 1) / 2;                 // 警示燈
+  ctx.globalAlpha = glow * .3; dot(19, -70, 12, '#ffb84a'); ctx.globalAlpha = 1;
+  box(14, -72, 10, 6, 2, glow > .5 ? '#ffc861' : '#b8741c');
+  for (const x of [-34, -10, 32]) {
+    dot(x, -11, 11, '#3d3936'); dot(x, -11, 5, '#a8a29a');
+    ctx.strokeStyle = '#3d3936'; ctx.lineWidth = 1.5;
+    const c = Math.cos(p.wheel) * 4, s = Math.sin(p.wheel) * 4; line([x - c, -11 - s], [x + c, -11 + s]);
+  }
+  ctx.strokeStyle = '#77716a'; ctx.lineWidth = 4; line([44, -17], [57, -20]);
+  ctx.strokeStyle = '#c9483f'; ctx.lineWidth = 6;            // 鏟子
+  ctx.beginPath(); ctx.moveTo(63, -BLADE_H); ctx.quadraticCurveTo(50, -20, 66, -3); ctx.stroke();
+  ctx.restore();
+}
+
+/* ---------- 繪圖 ---------- */
+function speckle(n, color, keep) { // 手繪感的顆粒貼圖
+  const c = document.createElement('canvas'), S = 240, g = c.getContext('2d');
+  c.width = c.height = S; g.fillStyle = color;
+  for (let i = 0; i < n; i++) {
+    const x = rand(-1, 1), y = rand(-1, 1);
+    if (Math.random() < keep(x, y)) g.fillRect((x + 1) * S / 2, (y + 1) * S / 2, rand(1, 2.6), rand(1, 2.6));
+  }
+  return c;
+}
+const grain = speckle(900, 'rgba(110,108,102,.16)', () => 1);
+const shade = speckle(15000, 'rgba(150,148,142,.42)', (x, y) =>
+  clamp(((x * .55 + y * .8) - .25) * 1.1, 0, .8));
+
+function blob(b) {
+  const n = b.shape.length, pt = i => {
+    const a = i / n * TAU + b.rot, r = b.r * b.shape[i % n];
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  };
+  ctx.beginPath();
+  for (let i = 0; i <= n; i++) {
+    const [x, y] = pt(i), [u, v] = pt(i + 1), mx = (x + u) / 2, my = (y + v) / 2;
+    i ? ctx.quadraticCurveTo(x, y, mx, my) : ctx.moveTo(mx, my);
+  }
+  ctx.closePath();
+}
+function drawBall(b, tint) {
+  const r = b.r;
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  ctx.save();
+  blob(b);
+  ctx.fillStyle = tint; ctx.fill(); ctx.clip();
+  ctx.drawImage(shade, -r * 1.05, -r * 1.05, r * 2.1, r * 2.1);
+  ctx.rotate(b.rot);
+  ctx.drawImage(grain, -r * 1.05, -r * 1.05, r * 2.1, r * 2.1);
+  if (b.crack > .04) {
+    ctx.strokeStyle = '#7f7c76'; ctx.lineWidth = Math.max(1.1, r * .035); ctx.lineJoin = 'round';
+    b.cracks.forEach((pts, i) => {
+      const k = clamp(b.crack * 1.8 - i * .13, 0, 1);
+      if (k > 0) line(...pts.slice(0, Math.max(2, Math.ceil(pts.length * k))).map(([x, y]) => [x * r, y * r]));
+    });
+  }
+  ctx.restore();
+  ctx.restore();
+}
+/* 以下都以頭的半徑為 1 來畫，(0,0) 是頭的中心 */
+function drawFace(b, L) {
+  const d = b.dir, ink = '#23211f', lost = rootOf(b) === held || rootOf(b).tip || b.loose;
+  const shut = b.blink < .12 || idle > CFG.sleepAfter;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  if (L.blush || catMode) for (const s of [-1, 1]) {
+    ctx.fillStyle = 'rgba(226,120,110,.38)';
+    ctx.beginPath(); ctx.ellipse(d * .22 + s * .5, .16, .15, .1, 0, 0, TAU); ctx.fill();
+  }
+  ctx.strokeStyle = ink; ctx.lineWidth = .075;
+  for (const s of [-1, 1]) {
+    const x = d * .3 + s * .27, y = -.16;
+    if (b.loose) { line([x - .09, y - .09], [x + .09, y + .09]); line([x - .09, y + .09], [x + .09, y - .09]); } // 暈了
+    else if (L.eyes === 'shades') {
+      ctx.fillStyle = ink; ctx.beginPath(); ctx.roundRect(x - .23, y - .14, .46, .3, [.05, .05, .15, .15]); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = .045; line([x - .1, y + .05], [x + .02, y - .07]);
+      ctx.strokeStyle = ink; ctx.lineWidth = .075;
+    } else if (shut || L.eyes === 'happy') {
+      const up = L.eyes === 'happy' && idle <= CFG.sleepAfter;
+      ctx.beginPath(); ctx.arc(x, y + (up ? .06 : -.03), .1, up ? Math.PI : 0, up ? TAU : Math.PI); ctx.stroke();
+    } else if (L.eyes === 'big') {
+      dot(x, y, .14, ink); dot(x + .045, y - .05, .045, '#fff');
+    } else if (L.eyes === 'coal') {
+      ctx.fillStyle = ink; ctx.beginPath();
+      for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + s, q = i % 2 ? .116 : .125; ctx.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+      ctx.fill();
+    } else dot(x, y, .088, ink);
+  }
+  if (L.eyes === 'shades' && !b.loose) line([d * .3 - .1, -.24], [d * .3 + .1, -.24]);
+
+  const mx = d * .24, my = .43;
+  ctx.lineWidth = .06;
+  if (lost) { ctx.fillStyle = ink; ctx.beginPath(); ctx.ellipse(mx, my + .04, .08, .1, 0, 0, TAU); ctx.fill(); } // 被抓起來會嚇到
+  else if (catMode || L.mouth === 'cat') {
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(mx + s * .1, my, .1, 0, Math.PI); ctx.stroke(); }
+  } else if (L.mouth === 'coal') {
+    for (let i = -2; i <= 2; i++) dot(mx + i * .115, my + .1 - i * i * .032, .04, ink);
+  } else if (L.mouth === 'grin') {
+    ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(mx, my - .03, .21, 0, Math.PI); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillRect(mx - .05, my - .03, .1, .07);
+  } else if (L.mouth === 'flat') line([mx - .13, my + .05], [mx + .13, my + .02]);
+  else {
+    if (L.mouth === 'tongue') { ctx.fillStyle = '#d9707a'; ctx.beginPath(); ctx.roundRect(mx + .01, my + .1, .14, .17, [0, 0, .07, .07]); ctx.fill(); }
+    ctx.beginPath(); ctx.arc(mx, my - .08, .21, .35, Math.PI - .35); ctx.stroke();
+  }
+
+  if (catMode) {
+    dot(d * .26, .16, .07, '#d9707a');
+    ctx.strokeStyle = '#6b655f'; ctx.lineWidth = .035;
+    for (const s of [-1, 1]) for (const k of [-1, 1]) line([d * .2 + s * .5, .24 + k * .05], [d * .2 + s * .95, .22 + k * .13]);
+  } else if (L.nose === 'button') dot(d * .3, .13, .12, '#dd6443');
+  else {
+    const x = d * .2, len = d * (L.nose === 'short' ? .42 : .8), h = .1;
+    ctx.fillStyle = '#dd6443'; ctx.beginPath();
+    ctx.moveTo(x, .13 - h);
+    ctx.quadraticCurveTo(x + len * .6, .13 - h * .8, x + len, .16);
+    ctx.quadraticCurveTo(x + len * .5, .15 + h * 1.1, x, .13 + h);
+    ctx.quadraticCurveTo(x - d * h * .9, .13, x, .13 - h);
+    ctx.fill();
+  }
+}
+const box = (x, y, w, h, r, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); };
+const HATS = {
+  top(L) {
+    box(-.48, -1.62, .96, .86, .07, '#48434f'); box(-.48, -1.06, .96, .18, 0, L.color); box(-.78, -.9, 1.56, .15, .07, '#48434f');
+  },
+  beanie(L) {
+    ctx.fillStyle = L.color; ctx.beginPath(); ctx.moveTo(-.8, -.6); ctx.bezierCurveTo(-.76, -1.55, .76, -1.55, .8, -.6); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = .08; line([-.68, -.93], [-.34, -1.03], [0, -.93], [.34, -1.03], [.68, -.93]);
+    box(-.88, -.76, 1.76, .27, .12, '#ecebe8'); dot(0, -1.36, .2, '#ecebe8');
+  },
+  santa(L) {
+    ctx.scale(L.side, 1); ctx.fillStyle = '#c9483f'; ctx.beginPath(); ctx.moveTo(-.78, -.62);
+    ctx.bezierCurveTo(-.6, -1.6, .3, -1.9, 1.02, -.98); ctx.bezierCurveTo(.7, -1.2, .62, -1.1, .78, -.62); ctx.fill();
+    box(-.88, -.77, 1.76, .28, .14, '#f7f6f3'); dot(1.04, -.92, .18, '#f7f6f3');
+  },
+  muffs(L) {
+    ctx.strokeStyle = '#6a6472'; ctx.lineWidth = .11; ctx.beginPath(); ctx.arc(0, -.02, 1.04, Math.PI, TAU); ctx.stroke();
+    for (const s of [-1, 1]) { dot(s, .02, .28, L.color); dot(s, .02, .15, 'rgba(255,255,255,.25)'); }
+  },
+  sprout() {
+    ctx.strokeStyle = ctx.fillStyle = '#6fae6a'; ctx.lineWidth = .08; line([0, -.92], [0, -1.3]);
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * .21, -1.39, .24, .12, -s * .45, 0, TAU); ctx.fill(); }
+  },
+  bucket(L) {
+    ctx.rotate(L.side * .14); ctx.fillStyle = L.color; ctx.beginPath();
+    ctx.moveTo(-.7, -.68); ctx.lineTo(-.5, -1.5); ctx.lineTo(.5, -1.5); ctx.lineTo(.7, -.68); ctx.fill();
+    box(-.77, -.8, 1.54, .16, .08, L.color); box(-.73, -.83, 1.46, .05, .02, 'rgba(255,255,255,.35)');
+  },
+  bow(L) {
+    ctx.translate(L.side * .5, -.86); ctx.rotate(L.side * .45); ctx.fillStyle = L.color;
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * .42, -.25); ctx.quadraticCurveTo(s * .52, 0, s * .42, .25); ctx.fill(); }
+    dot(0, 0, .12, '#ecebe8');
+  },
+  crown() {
+    ctx.fillStyle = '#e3a72f'; ctx.beginPath();
+    for (const [x, y] of [[-.62, -.72], [-.7, -1.38], [-.32, -1.08], [0, -1.5], [.32, -1.08], [.7, -1.38], [.62, -.72]]) ctx.lineTo(x, y);
+    ctx.fill(); dot(0, -.9, .09, '#c9483f'); dot(-.35, -.88, .07, '#4577b5'); dot(.35, -.88, .07, '#4577b5');
+  },
+  cat(L) {
+    for (const s of [-1, 1]) for (const [k, c] of [[1, L.rare === 'gold' ? GOLD : '#ecebe8'], [.55, '#e3a3a3']]) {
+      ctx.fillStyle = c; ctx.beginPath();
+      ctx.moveTo(s * (.6 - .32 * k), -.98 + .12 * k); ctx.lineTo(s * (.6 + .16 * k), -.98 - .5 * k); ctx.lineTo(s * (.6 + .3 * k), -.92 + .3 * k); ctx.fill();
+    }
+  },
+};
+const GOLD = '#f0cb62';
+function drawLook(b, lean) {
+  const L = b.look, f = b.face;
+  if (!L || f < .02) return;
+  if (L.buttons) for (let p = b.par; p; p = p.par) for (const y of [-.12, .28]) {
+    const c = Math.cos(lean), s = Math.sin(lean), x = b.dir * .1;
+    dot(p.x + (x * c - y * s) * p.r, p.y + (x * s + y * c) * p.r, p.r * .075 * f, L.scarf ? '#35312e' : L.color2);
+  }
+  ctx.save();
+  ctx.translate(b.x, b.y); ctx.rotate(lean); ctx.scale(b.r, b.r); ctx.lineCap = 'round';
+  if (L.scarf && !b.loose) {
+    ctx.save(); ctx.globalAlpha = f; ctx.strokeStyle = L.color; ctx.lineWidth = .25;
+    ctx.beginPath(); ctx.moveTo(-.68, .74); ctx.quadraticCurveTo(0, 1.12, .68, .74); ctx.stroke();
+    ctx.lineCap = 'butt'; ctx.lineWidth = .24;
+    const sx = L.side * .4, sway = -lean * 1.5;
+    line([sx, .88], [sx + L.side * .08 + sway, 1.5]);
+    ctx.restore();
+  }
+  ctx.save(); ctx.scale(f, f); if (L.rare === 'flip') ctx.rotate(Math.PI); drawFace(b, L); ctx.restore();
+  const hat = catMode ? 'cat' : L.hat;
+  if (hat && !(L.off && hat !== 'cat')) { ctx.save(); ctx.globalAlpha = f; ctx.translate(0, (f - 1) * 1.3); HATS[hat](L); ctx.restore(); } // 從上面掉下來戴好
+  ctx.restore();
+}
+function drawArms(b, lean) {
+  if (b.arms < .02) return;
+  const r = b.r;
+  ctx.save();
+  ctx.translate(b.x, b.y); ctx.rotate(lean);
+  ctx.strokeStyle = '#57504a'; ctx.lineWidth = Math.max(1.6, r * .085);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const s of [-1, 1]) {
+    ctx.save();
+    ctx.scale(s, 1); ctx.translate(r * .74, -r * .12);
+    ctx.rotate(-.5 + lean * s * 2); ctx.scale(b.arms, b.arms);
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(r * .66, 0);
+    ctx.moveTo(r * .38, 0); ctx.lineTo(r * .56, -r * .24);
+    ctx.moveTo(r * .42, 0); ctx.lineTo(r * .62, r * .18);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#ecebe8';
+  for (const f of flakes) {
+    ctx.globalAlpha = .3 + f.z * .5;
+    ctx.beginPath(); ctx.ellipse(f.x, f.y, f.s * 1.35, f.s, f.a, 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  drawSky();
+
+  const order = balls.filter(b => !b.par).sort((a, b) => (a === held) - (b === held));
+  for (const o of order) {
+    if (o === held) {
+      const t = spotFor(o);
+      if (t) { // 提示會疊到哪裡
+        const s = seat(t, o.r, rootOf(t).lean);
+        ctx.strokeStyle = '#a9cbdc'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 5]);
+        ctx.beginPath(); ctx.arc(s.x, s.y, o.r, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+    const head = topOf(o), tint = o.kid && head.look && head.look.rare === 'gold' ? GOLD : '#ecebe8';
+    for (let b = o; b; b = b.kid) drawBall(b, tint);
+    for (let b = o; b; b = b.kid) drawArms(b, o.lean);
+    for (let b = o; b; b = b.kid) drawLook(b, b.loose && !b.par ? b.rot - b.rot0 : o.lean);
+  }
+
+  ctx.fillStyle = '#ecebe8';
+  ctx.beginPath();
+  const last = snow.length - 1, xAt = i => Math.min(card.l + i * COL, card.r);
+  for (let i = 1; i < last; i++) ctx.lineTo(xAt(i), baseY(xAt(i)) - snow[i]);
+  for (let i = last - 1; i > 0; i--) ctx.lineTo(xAt(i), baseY(xAt(i)) + 1.5);
+  ctx.fill();
+  drawCracks();
+  drawPlow();
+  drawDebris();
+  ctx.fillStyle = '#ecebe8';
+
+  for (const p of bits) {
+    ctx.globalAlpha = clamp(p.life * 2, 0, 1);
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  drawTalk();
+}
+
+/* ---------- 滑鼠 / 觸控 ---------- */
+function hitBall(x, y) {
+  let best = null;
+  for (const b of balls) if (Math.hypot(x - b.x, y - b.y) < Math.max(b.r, 15)) {
+    if (!best || rootOf(best) !== rootOf(b) || best === b.par) best = b;
+  }
+  return best;
+}
+const hitSnow = (x, y) => x > card.l + 8 && x < card.r - 8 && y > surface(x) - 24 && y < card.t + 12;
+let swallow = false, lastTap = { t: 0, b: null, x: 0, y: 0 }, press = null;
+
+function release() {
+  if (!held) return;
+  const b = held, t = spotFor(b);
+  held = null; grab = null;
+  root.classList.remove('grabbing');
+  b.vx = clamp(b.vx, -900, 900); b.vy = clamp(b.vy, -900, 900);
+  if (b.still) { b.vx = b.vy = 0; b.still = false; } // 切到別的視窗時放手，不要甩出去
+  if (b.r < 9 && !b.kid) { smash(b); return; } // 沒滾起來，散回雪裡
+  if (t) attach(b, t);
+}
+addEventListener('pointerdown', e => {
+  swallow = false; idle = 0;
+  if (held || press || e.button || !e.isPrimary) return;
+  const x = e.clientX, y = e.clientY, now = performance.now();
+  pointer = { x, y, seen: true };
+  if (now - lastTap.t < 320 && Math.hypot(x - lastTap.x, y - lastTap.y) < 14 && balls.includes(lastTap.b)) {
+    swallow = true; smash(lastTap.b); lastTap.b = null; return;
+  }
+  let b = hitBall(x, y), fresh = false;
+  if (!b && hitSnow(x, y)) { b = newBall(x, surface(x) - 7, 7); fresh = true; }
+  if (!b) return;
+  lastTap = { t: now, b, x, y };
+  swallow = true;
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  press = { b, x, y, id: e.pointerId, fresh };
+  if (!b.par && !b.kid) take(); // 雪人要拖動才會拆，單點是打招呼
+}, true);
+function take() {
+  const { b, x, y, id, fresh } = press;
+  press = null;
+  detach(b);
+  b.tip = b.doomed = false; // 及時抓住就得救
+  held = b; grab = { id, dx: b.x - x, dy: b.y - y, fresh };
+  root.classList.remove('grab'); root.classList.add('grabbing');
+}
+addEventListener('pointermove', e => {
+  if (!e.isPrimary) return;
+  pointer = { x: e.clientX, y: e.clientY, seen: true }; idle = 0;
+  if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 5) take();
+  if (!held) root.classList.toggle('grab', !e.buttons &&
+    !!(hitBall(e.clientX, e.clientY) || hitSnow(e.clientX, e.clientY)));
+});
+for (const type of ['pointerup', 'pointercancel'])
+  addEventListener(type, e => {
+    if (press && e.pointerId === press.id) { if (type === 'pointerup') poke(press.b); press = null; }
+    if (grab && e.pointerId === grab.id) release();
+  });
+addEventListener('blur', () => { press = null; if (held) held.still = true; release(); });
+addEventListener('keydown', () => { idle = 0; });
+// 抓雪球時不要順便點到後面的文字或按鈕
+for (const type of ['mousedown', 'click'])
+  addEventListener(type, e => { if (swallow) { e.preventDefault(); e.stopPropagation(); } }, true);
+
+/* ---------- 文字與按鈕 ---------- */
+const store = {
+  get: k => { try { return localStorage.getItem('snowman.' + k) || ''; } catch { return ''; } },
+  set: (k, v) => { try { localStorage.setItem('snowman.' + k, v); } catch {} },
+};
+const nameEl = $('name'), wish = $('wish');
+nameEl.textContent = (new URLSearchParams(location.search).get('name') || store.get('name')).slice(0, 24);
+nameEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); nameEl.blur(); }
+});
+nameEl.addEventListener('blur', () => {
+  nameEl.textContent = nameEl.textContent.replace(/\s+/g, ' ').trim().slice(0, 24);
+  store.set('name', nameEl.textContent);
+});
+try { learned = JSON.parse(store.get('lines') || '[]').filter(q => typeof q === 'string').slice(-20); } catch {}
+wish.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return; // 注音選字的 Enter 不算
+  e.preventDefault(); speak(wish.value); wish.value = '';
+});
+$('share').addEventListener('click', async () => {
+  const link = cardLink(), btn = $('share');
+  try { await navigator.clipboard.writeText(link); btn.textContent = '已複製連結'; }
+  catch { wish.value = ''; prompt('複製這個連結', link); return; }
+  setTimeout(() => { btn.textContent = '複製賀卡連結'; }, 2000);
+});
+addEventListener('hashchange', () => location.reload());
+document.querySelector('h1 svg').addEventListener('click', shake);
+
+function setLevel(n) {
+  level = n % CFG.levels.length;
+  $('level').querySelector('b').textContent = CFG.levels[level][0];
+  if (card) layout();
+}
+$('level').addEventListener('click', () => setLevel(level + 1));
+$('plow').addEventListener('click', callPlow);
+
+/* ---------- 主迴圈 ---------- */
+let prev = 0;
+function frame(now) {
+  const dt = clamp((now - prev) / 1000, .001, 1 / 30);
+  prev = now; time += dt;
+  stepFlakes(dt); stepSnow(dt); stepBits(dt); stepEggs(dt);
+  stepPlow(dt); stepDebris(dt); stepBalls(dt / 2); stepBalls(dt / 2);
+  draw();
+  requestAnimationFrame(frame);
+}
+setLevel(0);
+layout();
+addEventListener('resize', layout);
+new ResizeObserver(layout).observe(document.querySelector('main'));
+requestAnimationFrame(frame);
+if (location.hash.length > 1) openCard();
+if (xmas) setTimeout(callSanta, 6000);      // 12/24、12/25 聖誕老人自己會來
+if (newYear) setTimeout(fireworks, 4000);   // 元旦放煙火
+</script>
+</body>
+</html>
